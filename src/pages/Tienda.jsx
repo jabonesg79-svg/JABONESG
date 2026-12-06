@@ -5,6 +5,9 @@ import Ficha from "./Ficha.jsx";
 import Carrito from "./Carrito.jsx";
 import { useCarrito } from "../estado/useCarrito.js";
 import SelectorCantidad from "./SelectorCantidad.jsx";
+import RecorridoEvento from "./RecorridoEvento.jsx";
+import { disenosDeEjemplo, TIPO_EVENTO_EJEMPLO } from "../lib/ejemplosEventos.js";
+import ComoFuncionaEventos from "./ComoFuncionaEventos.jsx";
 import { ComoComprar, PorQue, Testimonios } from "./SeccionesInicio.jsx";
 import { EJEMPLOS } from "../lib/ejemplos.js";
 import {
@@ -16,6 +19,7 @@ import {
   miniaturaDe,
   ordenarParaTienda,
   precioDesde,
+  valoresSoloEvento,
 } from "../lib/dominio.js";
 import { enlaceInstagram, enlaceWhatsApp, money, telefonoLegible } from "../lib/formato.js";
 import {
@@ -63,7 +67,7 @@ const mensajePedido = (mensajes, p, cantidad) =>
       });
 
 export default function Tienda() {
-  const { productos, portada, contacto, testimonios, configEventos, cargando } = useDatos();
+  const { productos, portada, contacto, testimonios, configEventos, tiposEvento, disenos, cargando } = useDatos();
   const [busqueda, setBusqueda] = useState("");
   const [beneficio, setBeneficio] = useState("todos");
   const [menuAbierto, setMenuAbierto] = useState(false);
@@ -113,7 +117,7 @@ export default function Tienda() {
   const whatsapp = enlaceWhatsApp(contacto.whatsapp, armarMensaje(contacto.mensajes, "general"));
   const whatsappEvento = enlaceWhatsApp(
     contacto.whatsapp,
-    armarMensaje(contacto.mensajes, "evento", { evento: "evento" }),
+    armarMensaje(contacto.mensajes, "evento", valoresSoloEvento("evento")),
   );
   const instagram = enlaceInstagram(contacto.instagram);
 
@@ -132,6 +136,15 @@ export default function Tienda() {
       ancha: true,
     },
   ].filter(Boolean);
+
+  // Recorrido de eventos: solo con algún diseño activo. En desarrollo, sin
+  // diseños reales, se ven los de muestra (nunca llegan a Firestore).
+  const eventos = useMemo(() => {
+    if (!import.meta.env.DEV || disenos.length) return { tipos: tiposEvento, disenos };
+    const tipos = tiposEvento.length ? tiposEvento : [TIPO_EVENTO_EJEMPLO];
+    return { tipos, disenos: disenosDeEjemplo(tipos) };
+  }, [tiposEvento, disenos]);
+  const hayRecorrido = eventos.disenos.some((d) => d.activo !== false);
 
   const publicados = useMemo(
     () => [
@@ -166,7 +179,7 @@ export default function Tienda() {
   // El botón flotante sobra cuando ya se ven los botones del hero, la franja
   // de WhatsApp o el pie: ahí taparía justo esos botones y enlaces.
   useEffect(() => {
-    const objetivos = document.querySelectorAll(".hero__acciones, .cierre, .pie");
+    const objetivos = document.querySelectorAll(".hero__acciones, .cierre, .pie, .recorrido");
     if (!objetivos.length || typeof IntersectionObserver === "undefined") return undefined;
     const visibles = new Set();
     const observador = new IntersectionObserver((entradas) => {
@@ -179,7 +192,7 @@ export default function Tienda() {
     }, { rootMargin: "-74px 0px 0px 0px" });
     objetivos.forEach((el) => observador.observe(el));
     return () => observador.disconnect();
-  }, []);
+  },[hayRecorrido]);
 
   // Re-observa cuando cambia lo que se muestra, para que las piezas nuevas
   // también entren con su animación.
@@ -378,6 +391,24 @@ export default function Tienda() {
 
       <PorQue />
 
+      {hayRecorrido ? (
+        <section className="eventos eventos--recorrido" id="eventos">
+          <div className="contenedor">
+            <div className="eventos__intro revelar">
+              <span className="etiqueta">Recordatorios para eventos</span>
+              <h2 className="seccion-cabecera__titulo">jabones para tu celebración</h2>
+              <p>Arma tu recordatorio paso a paso y te enviamos la cotización por WhatsApp.</p>
+            </div>
+            <RecorridoEvento
+              tiposEvento={eventos.tipos}
+              disenos={eventos.disenos}
+              contacto={contacto}
+              configEventos={configEventos}
+            />
+            <ComoFuncionaEventos config={configEventos} />
+          </div>
+        </section>
+      ) : (
       <section className="eventos" id="eventos">
         <div className="contenedor eventos__malla revelar">
           <div className="eventos__texto">
@@ -418,6 +449,7 @@ export default function Tienda() {
           )}
         </div>
       </section>
+      )}
 
       <ComoComprar />
 

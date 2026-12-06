@@ -129,6 +129,8 @@ export default function Inventario() {
   const guardar = async (e) => {
     e.preventDefault();
     if (!form.nombre.trim()) return avisar("El jabón necesita un nombre", "peligro");
+    if (!String(form.linea || "").trim()) return avisar("Escribe la línea del jabón", "peligro");
+    if (!String(form.aroma || "").trim()) return avisar("Escribe el aroma del jabón", "peligro");
     setGuardando(true);
     // Un producto nuevo reserva su id antes: sus fotos van debajo de él.
     const productoId = editandoId || nuevoIdProducto();
@@ -159,6 +161,8 @@ export default function Inventario() {
       await guardarProducto(
         {
           ...aDocumento(sinMetadatos(form)),
+          linea: String(form.linea || "").trim(),
+          aroma: String(form.aroma || "").trim(),
           fotos: entradas,
           miniatura,
           // `imagen` y `galeria` quedan del esquema anterior; `fotos` los reemplaza.
@@ -445,8 +449,22 @@ export default function Inventario() {
               value={form.codigo}
               onChange={campo("codigo")}
             />
-            <Selector etiqueta="Línea" opciones={LINEAS} value={form.linea} onChange={campo("linea")} />
-            <Selector etiqueta="Aroma" opciones={AROMAS} value={form.aroma} onChange={campo("aroma")} />
+            <SelectorConOtra
+              etiqueta="Línea"
+              base={LINEAS}
+              usadas={productos.map((p) => p.linea)}
+              value={form.linea}
+              alCambiar={(v) => setForm((f) => ({ ...f, linea: v }))}
+              placeholder="Ej.: Cúrcuma"
+            />
+            <SelectorConOtra
+              etiqueta="Aroma"
+              base={AROMAS}
+              usadas={productos.map((p) => p.aroma)}
+              value={form.aroma}
+              alCambiar={(v) => setForm((f) => ({ ...f, aroma: v }))}
+              placeholder="Ej.: Vainilla"
+            />
             <Selector
               etiqueta="Presentación"
               opciones={PRESENTACIONES}
@@ -637,5 +655,61 @@ export default function Inventario() {
         </Modal>
       )}
     </>
+  );
+}
+
+const OTRA = "__otra__";
+
+/** Lista de opciones con una salida "Otra…" que abre un campo de texto. Lo que
+    ya se escribió en otros jabones aparece como opción para no tener que
+    escribirlo de nuevo (sin repetir mayúsculas ni espacios). */
+function SelectorConOtra({ etiqueta, base, usadas, value, alCambiar, placeholder }) {
+  const opciones = useMemo(() => {
+    const vistas = new Set(base.map((o) => o.toLowerCase()));
+    const extra = [];
+    for (const u of usadas) {
+      const v = String(u || "").trim();
+      if (v && !vistas.has(v.toLowerCase())) {
+        vistas.add(v.toLowerCase());
+        extra.push(v);
+      }
+    }
+    return [...base, ...extra.sort((a, b) => a.localeCompare(b, "es"))];
+  }, [base, usadas]);
+
+  const actual = String(value ?? "");
+  const enLista = opciones.includes(actual);
+  // "Otra" abierta: lo eligió la usuaria o el valor guardado no está en la lista.
+  const [escribiendo, setEscribiendo] = useState(!enLista);
+  const abierto = escribiendo || !enLista;
+
+  return (
+    <div className="campo-otra">
+      <Selector
+        etiqueta={etiqueta}
+        opciones={[...opciones, { id: OTRA, etiqueta: "Otra… (escribir)" }]}
+        value={abierto ? OTRA : actual}
+        onChange={(e) => {
+          if (e.target.value === OTRA) {
+            setEscribiendo(true);
+            alCambiar("");
+          } else {
+            setEscribiendo(false);
+            alCambiar(e.target.value);
+          }
+        }}
+      />
+      {abierto && (
+        <Campo
+          aria-label={`${etiqueta}: escribe cuál`}
+          placeholder={placeholder}
+          value={actual}
+          maxLength={40}
+          onChange={(e) => alCambiar(e.target.value)}
+          autoFocus={escribiendo}
+          required
+        />
+      )}
+    </div>
   );
 }

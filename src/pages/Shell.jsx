@@ -22,10 +22,11 @@ const EN_MAS = SECCIONES.filter((s) => !EN_BARRA.includes(s.a));
 
 export default function Shell() {
   const { usuario, salir } = useSesion();
-  const { cargando, error, recargar, pedidosWeb } = useDatos();
-  // Contador de pendientes por sección (hoy solo pedidos web nuevos).
+  const { cargando, error, recargar, pedidosWeb, cotizaciones = [] } = useDatos();
+  // Contador de pendientes por sección: pedidos web y solicitudes de eventos nuevas.
   const pendientes = {
     "/panel/pedidos-web": pedidosWeb.filter((p) => (p.estado || "nuevo") === "nuevo").length,
+    "/panel/eventos": cotizaciones.filter((c) => (c.estado || "nueva") === "nueva").length,
   };
   const pendientesEnMas = EN_MAS.reduce((s, x) => s + (pendientes[x.a] || 0), 0);
   const contador = (n) => (n > 0 ? <span className="menu__contador">{n > 99 ? "99+" : n}</span> : null);

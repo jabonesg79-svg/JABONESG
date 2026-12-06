@@ -18,6 +18,8 @@ import { diaISO, hoyISO } from "./formato.js";
 import {
   CONFIG_EVENTOS_POR_DEFECTO,
   CONTACTO_POR_DEFECTO,
+  LARGOS_COTIZACION,
+  MAX_CANTIDAD_EVENTO,
   MAX_TESTIMONIOS,
   MENSAJES_POR_DEFECTO,
   PORTADA_POR_DEFECTO,
@@ -471,6 +473,7 @@ const limpiarPedido = (datos) => ({
   telefono: String(datos.telefono || "").trim(),
   cantidad: Number(datos.cantidad) || 0,
   precioUnitario: Number(datos.precioUnitario) || 0,
+  anticipoRequerido: Math.max(0, Math.round(Number(datos.anticipoRequerido) || 0)),
   abonos: (datos.abonos || []).map((a) => ({
     fecha: a.fecha || diaISO(),
     monto: Number(a.monto) || 0,
@@ -672,4 +675,69 @@ export async function leerPedidosWeb() {
 export async function actualizarPedidoWeb(id, cambios) {
   await updateDoc(doc(db, "pedidosWeb", id), cambios);
   return cambios;
+}
+
+/* ---------- Cotizaciones de eventos ----------
+   Lo que la clienta arma en el recorrido de eventos. El público solo crea; el
+   panel las lee y las convierte en pedido. Los campos y largos son los que
+   exigen las reglas de Firestore (LARGOS_COTIZACION). */
+
+const recortar = (v, max) => String(v ?? "").trim().slice(0, max);
+
+export async function crearCotizacion(c) {
+  const L = LARGOS_COTIZACION;
+  const entero = (v) => Math.max(0, Math.round(Number(v) || 0));
+  const ref = await addDoc(collection(db, "cotizaciones"), {
+    nombre: recortar(c.nombre, L.nombre),
+    telefono: recortar(c.telefono, L.telefono),
+    evento: recortar(c.evento, L.evento),
+    diseno: recortar(c.diseno, L.diseno),
+    disenoId: recortar(c.disenoId, 40),
+    idea: recortar(c.idea, L.idea),
+    color: recortar(c.color, L.color),
+    aroma: recortar(c.aroma, L.aroma),
+    presentacion: recortar(c.presentacion, L.presentacion),
+    etiqueta: recortar(c.etiqueta, L.etiqueta),
+    cantidad: Math.min(MAX_CANTIDAD_EVENTO, Math.max(1, entero(c.cantidad))),
+    precioUnitario: entero(c.precioUnitario),
+    total: entero(c.total),
+    anticipo: entero(c.anticipo),
+    fecha: recortar(c.fecha, L.fecha),
+    mensaje: recortar(c.mensaje, L.mensaje),
+    estado: "nueva",
+    creado: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+/** Solo el panel: las reglas no dejan leerlas al público. Sin reglas
+    desplegadas devuelve la lista vacía y el panel sigue funcionando. */
+export async function leerCotizaciones() {
+  try {
+    const snap = await getDocs(collection(db, "cotizaciones"));
+    return conId(snap)
+      .map((c) => ({ ...c, creado: c.creado?.toDate ? c.creado.toDate().toISOString() : c.creado || "" }))
+      .sort((a, b) => String(b.creado).localeCompare(String(a.creado)));
+  } catch (error) {
+    console.error("[cotizaciones] no se pudieron leer", error);
+    return [];
+  }
+}
+
+export async function actualizarCotizacion(id, cambios) {
+  await updateDoc(doc(db, "cotizaciones", id), cambios);
+  return cambios;
+}
+
+/** Crea el pedido y marca la solicitud como convertida en un solo lote: o
+    pasan las dos cosas o ninguna (así un fallo no deja pedidos repetidos). */
+export async function convertirCotizacion(pedido, cotizacionId) {
+  const ref = doc(collection(db, "eventos"));
+  const payload = { ...limpiarPedido(pedido), creado: hoyISO(), actualizado: hoyISO() };
+  delete payload.id;
+  const lote = writeBatch(db);
+  lote.set(ref, payload);
+  lote.update(doc(db, "cotizaciones", cotizacionId), { estado: "convertida", pedidoId: ref.id });
+  await lote.commit();
+  return { id: ref.id, ...payload };
 }

@@ -8,7 +8,9 @@ import {
   PEDIDO_EVENTO_VACIO,
   TIPOS_EVENTO,
   abonadoPedido,
+  anticipoPedido,
   diasHasta,
+  estadoAnticipo,
   precioPorCantidad,
   saldoPedido,
   totalPedido,
@@ -17,6 +19,7 @@ import { diaISO, enlaceWhatsApp, fechaCorta, money, num } from "../lib/formato.j
 import { Area, Boton, Campo, Icono, Insignia, Modal, Selector, Tarjeta, Vacio } from "../ui/index.jsx";
 import { useAviso } from "../ui/contextoAvisos.js";
 import { CondicionesEventos, DisenosEvento, TiposEvento } from "./EventosCatalogo.jsx";
+import SolicitudesEventos from "./SolicitudesEventos.jsx";
 import "./panel.css";
 
 const FILTROS = [{ id: "activos", texto: "Activos" }, ...ESTADOS_EVENTO.map((e) => ({ id: e, texto: e })), { id: "todos", texto: "Todos" }];
@@ -60,6 +63,7 @@ const mensajeCliente = (p) => {
 };
 
 const PESTANAS = [
+  { id: "solicitudes", texto: "Solicitudes" },
   { id: "pedidos", texto: "Pedidos" },
   { id: "disenos", texto: "Diseños" },
   { id: "tipos", texto: "Tipos", resto: " de evento" },
@@ -69,7 +73,10 @@ const PESTANAS = [
 /** Eventos en pestañas: los pedidos del día a día y, aparte, lo que arma el
     recorrido de la tienda (diseños, tipos y condiciones de pago). */
 export default function Eventos() {
-  const [pestana, setPestana] = useState("pedidos");
+  const { cotizaciones = [] } = useDatos();
+  const nuevas = cotizaciones.filter((c) => (c.estado || "nueva") === "nueva").length;
+  // Con solicitudes nuevas se abre en la bandeja: es lo que hay que atender.
+  const [pestana, setPestana] = useState(nuevas > 0 ? "solicitudes" : "pedidos");
   return (
     <>
       <header className="cabecera-pagina">
@@ -90,10 +97,12 @@ export default function Eventos() {
           >
             {p.texto}
             {p.resto && <span className="solo-escritorio">{p.resto}</span>}
+            {p.id === "solicitudes" && nuevas > 0 && <span className="menu__contador pestanas__contador">{nuevas}</span>}
           </button>
         ))}
       </div>
 
+      {pestana === "solicitudes" && <SolicitudesEventos alConvertir={() => setPestana("pedidos")} />}
       {pestana === "pedidos" && <PedidosEventos />}
       {pestana === "disenos" && <DisenosEvento />}
       {pestana === "tipos" && <TiposEvento />}
@@ -143,6 +152,7 @@ function PedidosEventos() {
       ...p,
       cantidad: String(p.cantidad ?? ""),
       precioUnitario: String(p.precioUnitario ?? ""),
+      anticipoRequerido: p.anticipoRequerido ? String(p.anticipoRequerido) : "",
       abonos: p.abonos || [],
     });
     setAbono({ monto: "", metodo: METODOS_PAGO[0], fecha: diaISO() });
@@ -167,7 +177,14 @@ function PedidosEventos() {
     if (form.fechaEvento && form.fechaEntrega && form.fechaEntrega > form.fechaEvento) {
       avisosForm.push("La fecha de entrega es posterior a la del evento.");
     }
+    const ant = estadoAnticipo(form);
+    if (form.estado === "En producción" && ant.requerido > 0 && !ant.cubierto) {
+      avisosForm.push(`Pasa a producción sin el anticipo cubierto: faltan ${money(ant.falta)}.`);
+    }
   }
+  const anticipoSugerido = form
+    ? anticipoPedido(configEventos, form.cantidad, totalPedido(form))
+    : { aplica: false, valor: 0, porcentaje: 0 };
 
   const agregarAbono = () => {
     const monto = Number(abono.monto) || 0;
@@ -188,7 +205,13 @@ function PedidosEventos() {
     setGuardando(true);
     try {
       await guardarPedidoEvento(form, editandoId);
-      avisar(editandoId ? "Pedido actualizado" : "Pedido creado", "exito");
+      const anterior = pedidosEventos.find((p) => p.id === editandoId)?.estado;
+      const ant = estadoAnticipo(form);
+      if (form.estado === "En producción" && anterior !== "En producción" && ant.requerido > 0 && !ant.cubierto) {
+        avisar(`Ojo: pasó a producción y aún faltan ${money(ant.falta)} para el anticipo`, "peligro");
+      } else {
+        avisar(editandoId ? "Pedido actualizado" : "Pedido creado", "exito");
+      }
       setForm(null);
       setEditandoId(null);
     } catch (err) {
@@ -294,6 +317,8 @@ function PedidosEventos() {
                   </div>
                 </dl>
 
+                <LineaAnticipo pedido={p} />
+
                 <div className="pedido__acciones">
                   {whatsapp && (
                     <a href={whatsapp} target="_blank" rel="noreferrer noopener" className="pedido__whatsapp">
@@ -350,7 +375,13 @@ function PedidosEventos() {
               value={form.telefono}
               onChange={campo("telefono")}
             />
-            <Selector etiqueta="Tipo de evento" opciones={TIPOS_EVENTO} value={form.tipoEvento} onChange={campo("tipoEvento")} />
+            <Selector
+              etiqueta="Tipo de evento"
+              // Un pedido que llegó de la tienda puede traer un tipo creado en el panel.
+              opciones={[...new Set([...TIPOS_EVENTO, form.tipoEvento].filter(Boolean))]}
+              value={form.tipoEvento}
+              onChange={campo("tipoEvento")}
+            />
             <Selector etiqueta="Estado" opciones={ESTADOS_EVENTO} value={form.estado} onChange={campo("estado")} />
             <Campo etiqueta="Fecha del evento" type="date" value={form.fechaEvento} onChange={campo("fechaEvento")} />
             <Campo etiqueta="Fecha de entrega" type="date" value={form.fechaEntrega} onChange={campo("fechaEntrega")} />
@@ -471,6 +502,30 @@ function PedidosEventos() {
               </p>
             </div>
 
+            <Campo
+              etiqueta="Anticipo requerido"
+              type="number"
+              min="0"
+              placeholder={anticipoSugerido.aplica ? `Ej.: ${anticipoSugerido.valor}` : "0 = sin anticipo"}
+              value={form.anticipoRequerido}
+              onChange={campo("anticipoRequerido")}
+              pista={
+                anticipoSugerido.aplica && Number(form.anticipoRequerido) !== anticipoSugerido.valor ? (
+                  <button
+                    type="button"
+                    className="enlace-pista"
+                    onClick={() => setForm((f) => ({ ...f, anticipoRequerido: String(anticipoSugerido.valor) }))}
+                  >
+                    Usar {money(anticipoSugerido.valor)} ({anticipoSugerido.porcentaje}% por ser {num(form.cantidad)} unidades)
+                  </button>
+                ) : undefined
+              }
+            />
+            <div className="campo">
+              <span className="campo__etiqueta">Anticipo</span>
+              <LineaAnticipo pedido={form} enFormulario />
+            </div>
+
             <div className="formulario__ancho">
               <Area etiqueta="Notas" placeholder="Ej.: Entregar en el salón a las 3 p. m." value={form.notas} onChange={campo("notas")} />
             </div>
@@ -511,5 +566,23 @@ function PedidosEventos() {
         </Modal>
       )}
     </>
+  );
+}
+
+/** "Anticipo cubierto ✓" o "Falta $X para el anticipo". Sin anticipo
+    requerido no dice nada en la tarjeta; en el formulario lo explica. */
+function LineaAnticipo({ pedido, enFormulario = false }) {
+  const a = estadoAnticipo(pedido);
+  if (!a.requerido) {
+    return enFormulario ? <p className="anticipo-linea">Este pedido no pide anticipo.</p> : null;
+  }
+  return a.cubierto ? (
+    <p className="anticipo-linea anticipo-linea--ok">
+      <Icono nombre="chequeo" tam={14} grosor={2.2} /> Anticipo cubierto ({money(a.requerido)})
+    </p>
+  ) : (
+    <p className="anticipo-linea anticipo-linea--falta">
+      <Icono nombre="alerta" tam={14} grosor={2.2} /> Falta {money(a.falta)} para el anticipo de {money(a.requerido)}
+    </p>
   );
 }

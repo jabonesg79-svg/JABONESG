@@ -192,17 +192,56 @@ export const MENSAJES_POR_DEFECTO = {
     "¡Hola, JabonesG! 🌿 Me interesa el *{jabon}*.\nCantidad: {cantidad} ({total})\n¿Me cuentas cómo hago el pedido?\nCiudad: ",
   agotado:
     "Hola 🌿 Vi que el *{jabon}* está agotado. ¿Me avisas cuando vuelva a estar disponible?",
+  // Sale del recorrido de eventos. Un dato vacío borra su trozo de línea, así
+  // que el mismo texto sirve para "Próximamente" (solo con {evento}).
   evento:
-    "¡Hola, JabonesG! 🌿 Quiero cotizar recordatorios para mi *{evento}*.\nFecha del evento: \nCantidad aproximada: \nCiudad: ",
+    "¡Hola, JabonesG! 🌿 Quiero cotizar recordatorios para mi *{evento}*.\nDiseño: *{diseno}*\nColor: {color} · Aroma: {aroma}\nPresentación: {presentacion}\nEtiqueta: “{etiqueta}”\nCantidad: {cantidad} · Total estimado: {total}\nAnticipo: {anticipo}\nFecha del evento: {fecha}\nNombre: {nombre}\nCiudad: ",
   general: "¡Hola, JabonesG! 🌿 Quiero información sobre sus jabones.",
   carrito:
     "¡Hola, JabonesG! 🌿 Quiero hacer este pedido:\n{lista}\n*Total: {total}*\nNombre: {nombre}\nCiudad: {ciudad} · {entrega}\n{notas}\n¿Me confirmas disponibilidad y envío?",
 };
 
+/** Todas las variables de "Cotizar evento" vacías salvo el evento: así un
+    botón que solo sabe el evento no deja "{diseno}" escrito en el mensaje. */
+export const valoresSoloEvento = (evento) => ({
+  evento,
+  diseno: "",
+  color: "",
+  aroma: "",
+  presentacion: "",
+  etiqueta: "",
+  cantidad: "",
+  total: "",
+  anticipo: "",
+  fecha: "",
+  nombre: "",
+});
+
+/** Plantillas guardadas con el texto anterior de "Cotizar evento" (sin
+    {diseno}) no sirven para el recorrido: se usa la de fábrica. */
+export const mensajesParaRecorrido = (mensajes) =>
+  mensajes?.evento && !mensajes.evento.includes("{diseno}") ? { ...mensajes, evento: "" } : mensajes;
+
 export const MENSAJES_WHATSAPP = [
   { id: "pedido", titulo: "Pedir un jabón", variables: ["jabon", "cantidad", "total"] },
   { id: "agotado", titulo: "Jabón agotado", variables: ["jabon"] },
-  { id: "evento", titulo: "Cotizar evento", variables: ["evento"] },
+  {
+    id: "evento",
+    titulo: "Cotizar evento",
+    variables: [
+      "evento",
+      "diseno",
+      "color",
+      "aroma",
+      "presentacion",
+      "etiqueta",
+      "cantidad",
+      "total",
+      "anticipo",
+      "fecha",
+      "nombre",
+    ],
+  },
   { id: "general", titulo: "Consulta general (botón flotante)", variables: [] },
   {
     id: "carrito",
@@ -217,6 +256,13 @@ export const EJEMPLO_MENSAJE = {
   cantidad: 2,
   total: 30000,
   evento: "Baby shower",
+  diseno: "Osito dormilón",
+  color: "Celeste",
+  aroma: "Lavanda",
+  presentacion: "Empacado listo para el evento",
+  etiqueta: "Gracias por acompañarnos · Baby shower de Emilia",
+  anticipo: "$ 145.000 (50%)",
+  fecha: "sábado, 12 de diciembre de 2026",
   lista: listaPedido([{ nombre: "Jabón de avena y miel", cantidad: 2, precio: 15000 }]),
   nombre: "Laura",
   ciudad: "Valledupar",
@@ -274,6 +320,32 @@ export const ESTADOS_PEDIDO_WEB = { nuevo: "Nuevo", vendido: "Vendido", descarta
 export const totalLineas = (lineas) =>
   lineas.reduce((s, l) => s + (Number(l.cantidad) || 0) * (Number(l.precio) || 0), 0);
 
+/* ---------- Cotizaciones de eventos (recorrido de la tienda) ---------- */
+
+/** Largos máximos de lo que viaja en una cotización; las reglas de Firestore
+    exigen los mismos. */
+export const LARGOS_COTIZACION = {
+  nombre: 80,
+  telefono: 30,
+  evento: 60,
+  diseno: 80,
+  idea: 300,
+  color: 40,
+  aroma: 40,
+  presentacion: 20,
+  etiqueta: 60,
+  fecha: 10,
+  mensaje: 1500,
+};
+export const MAX_CANTIDAD_EVENTO = 10000;
+
+/** Teléfono razonable: de 7 a 15 dígitos, con o sin espacios, guiones, paréntesis o +. */
+export const telefonoValido = (texto) => {
+  const t = String(texto || "").trim();
+  const digitos = t.replace(/\D/g, "").length;
+  return digitos >= 7 && digitos <= 15 && /^[\d\s()+-]+$/.test(t);
+};
+
 /** Testimonios de clientes. Arrancan vacíos: la sección no se muestra hasta
     que se cargue uno real desde el panel. */
 export const MAX_TESTIMONIOS = 6;
@@ -320,6 +392,7 @@ export const PEDIDO_EVENTO_VACIO = {
   precioUnitario: "",
   abonos: [],
   notas: "",
+  anticipoRequerido: "",
   estado: ESTADOS_EVENTO[0],
 };
 
@@ -402,9 +475,50 @@ export const anticipoPedido = (config, cantidad, total) => {
 export const textoAnticipo = (config, cantidad, total) => {
   const a = anticipoPedido(config, cantidad, total);
   if (a.aplica) {
-    return `Para pedidos desde ${a.umbral} unidades pedimos el ${a.porcentaje}% de anticipo para iniciar la producción: ${money(a.valor)}. El saldo se paga al entregar.`;
+    // Sin precio (idea propia o presentación sin tramos) no se anuncia "$ 0".
+    const cuanto = a.valor > 0 ? `: ${money(a.valor)}` : " del total que te confirmemos";
+    return `Para pedidos desde ${a.umbral} unidades pedimos el ${a.porcentaje}% de anticipo para iniciar la producción${cuanto}. El saldo se paga al entregar.`;
   }
   return String(config?.textoPedidoPequeno || "").trim() || TEXTO_PEDIDO_PEQUENO;
+};
+
+/** Anticipo de un pedido frente a sus abonos. `requerido` 0 = no pide anticipo. */
+export const estadoAnticipo = (p) => {
+  const requerido = Math.max(0, Number(p?.anticipoRequerido) || 0);
+  const abonado = abonadoPedido(p);
+  return { requerido, abonado, cubierto: abonado >= requerido, falta: Math.max(0, requerido - abonado) };
+};
+
+/** Una solicitud de la tienda como pedido en estado "Cotizado", con todo lo
+    que la clienta eligió. Las notas guardan lo que no tiene campo propio. */
+export const pedidoDesdeCotizacion = (c) => {
+  const presentacion = PRESENTACIONES_EVENTO.find((p) => p.id === c.presentacion);
+  return {
+    ...PEDIDO_EVENTO_VACIO,
+    cliente: c.nombre || "",
+    telefono: c.telefono || "",
+    tipoEvento: c.evento || PEDIDO_EVENTO_VACIO.tipoEvento,
+    fechaEvento: c.fecha || "",
+    cantidad: String(c.cantidad || ""),
+    aroma: c.aroma || "",
+    empaque: presentacion?.texto || "",
+    textoEtiqueta: c.etiqueta || "",
+    colores: c.color || "",
+    precioUnitario: String(c.precioUnitario || ""),
+    anticipoRequerido: Number(c.anticipo) || 0,
+    abonos: [],
+    notas: [
+      c.diseno && `Diseño: ${c.diseno}`,
+      c.idea && `Idea de la clienta: ${c.idea}`,
+      "Llegó por la tienda (cotización web).",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    diseno: c.diseno || "",
+    disenoId: c.disenoId || "",
+    cotizacionId: c.id,
+    estado: "Cotizado",
+  };
 };
 
 export const totalPedido = (p) =>

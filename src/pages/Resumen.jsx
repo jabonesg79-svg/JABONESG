@@ -96,8 +96,9 @@ function GraficaVentas({ dias }) {
 }
 
 export default function Resumen() {
-  const { productos, ventas, facturas, pedidosEventos = [], pedidosWeb = [] } = useDatos();
+  const { productos, ventas, facturas, pedidosEventos = [], pedidosWeb = [], cotizaciones = [] } = useDatos();
   const pedidosNuevos = pedidosWeb.filter((p) => (p.estado || "nuevo") === "nuevo").length;
+  const solicitudesNuevas = cotizaciones.filter((c) => (c.estado || "nueva") === "nueva").length;
 
   const hoy = diaISO();
   const mes = hoy.slice(0, 7);
@@ -194,6 +195,20 @@ export default function Resumen() {
           <Icono nombre="caja" tam={18} />
           <span>
             Tienes <strong>{pedidosNuevos} {pedidosNuevos === 1 ? "pedido web nuevo" : "pedidos web nuevos"}</strong>{" "}
+            desde la tienda
+          </span>
+          <Icono nombre="flecha" tam={16} />
+        </Link>
+      )}
+
+      {solicitudesNuevas > 0 && (
+        <Link to="/panel/eventos" className="aviso-pendiente">
+          <Icono nombre="regalo" tam={18} />
+          <span>
+            Tienes{" "}
+            <strong>
+              {solicitudesNuevas} {solicitudesNuevas === 1 ? "solicitud de evento nueva" : "solicitudes de eventos nuevas"}
+            </strong>{" "}
             desde la tienda
           </span>
           <Icono nombre="flecha" tam={16} />

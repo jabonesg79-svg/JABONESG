@@ -105,6 +105,7 @@
 .acciones-fila { display: flex; gap: 6px; justify-content: flex-end; }
 
 .formulario { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.campo-otra { display: grid; gap: 8px; align-content: start; }
 .formulario__ancho { grid-column: 1 / -1; }
 .formulario__bloque {
   grid-column: 1 / -1;
@@ -899,3 +900,13 @@
   .ordenar { flex-direction: row; margin-right: auto; }
   .ordenar button { width: 40px; height: 36px; }
 }
+
+/* Eventos: anticipo del pedido y bandeja de solicitudes */
+.anticipo-linea { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: var(--taupe); }
+.anticipo-linea--ok { color: var(--salvia-honda); font-weight: 500; }
+.anticipo-linea--falta { color: var(--caramelo-hondo); font-weight: 500; }
+.pestanas__contador { margin-left: 6px; }
+.solicitud__detalle { display: grid; gap: 6px; margin: 0; }
+.solicitud__detalle div { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }
+.solicitud__detalle dt { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--taupe); }
+.solicitud__detalle dd { margin: 0; font-size: 13.5px; color: var(--cacao); overflow-wrap: anywhere; }

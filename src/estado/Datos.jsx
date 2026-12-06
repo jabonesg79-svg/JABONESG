@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  actualizarCotizacion as actualizarCotizacionEnFirestore,
+  convertirCotizacion as convertirCotizacionEnFirestore,
   actualizarDiseno as actualizarDisenoEnFirestore,
+  leerCotizaciones,
   actualizarPedidoWeb as actualizarPedidoWebEnFirestore,
   borrarDiseno,
   borrarTipoEvento,
@@ -53,15 +56,16 @@ const traerTodo = async (hayUsuario) => {
   ]);
   const publico = { productos, portada, contacto, testimonios, configEventos, tiposEvento, disenos };
   if (!hayUsuario) {
-    return { ...publico, ventas: [], facturas: [], pedidosEventos: [], pedidosWeb: [] };
+    return { ...publico, ventas: [], facturas: [], pedidosEventos: [], pedidosWeb: [], cotizaciones: [] };
   }
-  const [ventas, facturas, pedidosEventos, pedidosWeb] = await Promise.all([
+  const [ventas, facturas, pedidosEventos, pedidosWeb, cotizaciones] = await Promise.all([
     leerVentas(),
     leerFacturas(),
     leerPedidosEventos(),
     leerPedidosWeb(),
+    leerCotizaciones(),
   ]);
-  return { ...publico, ventas, facturas, pedidosEventos, pedidosWeb };
+  return { ...publico, ventas, facturas, pedidosEventos, pedidosWeb, cotizaciones };
 };
 
 export function ProveedorDatos({ children }) {
@@ -76,6 +80,7 @@ export function ProveedorDatos({ children }) {
   const [testimonios, setTestimonios] = useState([]);
   const [pedidosEventos, setPedidosEventos] = useState([]);
   const [pedidosWeb, setPedidosWeb] = useState([]);
+  const [cotizaciones, setCotizaciones] = useState([]);
   const [tiposEvento, setTiposEvento] = useState([]);
   const [disenos, setDisenos] = useState([]);
   const [configEventos, setConfigEventos] = useState(CONFIG_EVENTOS_POR_DEFECTO);
@@ -99,6 +104,7 @@ export function ProveedorDatos({ children }) {
         setTestimonios(d.testimonios || []);
         setPedidosEventos(d.pedidosEventos || []);
         setPedidosWeb(d.pedidosWeb || []);
+        setCotizaciones(d.cotizaciones || []);
         setTiposEvento(d.tiposEvento || []);
         setDisenos(d.disenos || []);
         if (d.configEventos) setConfigEventos(d.configEventos);
@@ -216,6 +222,20 @@ export function ProveedorDatos({ children }) {
     setDisenos((lista) => lista.filter((d) => d.id !== id));
   }, []);
 
+  const actualizarCotizacion = useCallback(async (id, cambios) => {
+    await actualizarCotizacionEnFirestore(id, cambios);
+    setCotizaciones((lista) => lista.map((c) => (c.id === id ? { ...c, ...cambios } : c)));
+  }, []);
+
+  const convertirCotizacion = useCallback(async (pedido, cotizacionId) => {
+    const creado = await convertirCotizacionEnFirestore(pedido, cotizacionId);
+    setPedidosEventos((lista) => [creado, ...lista]);
+    setCotizaciones((lista) =>
+      lista.map((c) => (c.id === cotizacionId ? { ...c, estado: "convertida", pedidoId: creado.id } : c)),
+    );
+    return creado;
+  }, []);
+
   const actualizarPedidoWeb = useCallback(async (id, cambios) => {
     await actualizarPedidoWebEnFirestore(id, cambios);
     setPedidosWeb((lista) => lista.map((p) => (p.id === id ? { ...p, ...cambios } : p)));
@@ -268,6 +288,7 @@ export function ProveedorDatos({ children }) {
       testimonios,
       pedidosEventos,
       pedidosWeb,
+      cotizaciones,
       tiposEvento,
       disenos,
       configEventos,
@@ -283,6 +304,8 @@ export function ProveedorDatos({ children }) {
       eliminarPedidoEvento,
       guardarConfigEventos,
       actualizarPedidoWeb,
+      actualizarCotizacion,
+      convertirCotizacion,
       guardarTipoEvento,
       eliminarTipoEvento,
       guardarDiseno,
@@ -301,6 +324,7 @@ export function ProveedorDatos({ children }) {
       testimonios,
       pedidosEventos,
       pedidosWeb,
+      cotizaciones,
       tiposEvento,
       disenos,
       configEventos,
@@ -316,6 +340,8 @@ export function ProveedorDatos({ children }) {
       eliminarPedidoEvento,
       guardarConfigEventos,
       actualizarPedidoWeb,
+      actualizarCotizacion,
+      convertirCotizacion,
       guardarTipoEvento,
       eliminarTipoEvento,
       guardarDiseno,

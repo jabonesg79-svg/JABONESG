@@ -56,30 +56,33 @@ service cloud.firestore {
     // para que no se pueda usar la colección como almacenamiento libre. Solo el
     // admin las lee, edita o borra.
     match /cotizaciones/{cotizacionId} {
-      allow create: if request.resource.data.keys().hasOnly(
-                         ["nombre", "telefono", "evento", "fecha", "cantidad", "mensaje", "creado"])
-                    && request.resource.data.nombre is string
-                    && request.resource.data.nombre.size() > 0
-                    && request.resource.data.nombre.size() <= 80
-                    && request.resource.data.telefono is string
-                    && request.resource.data.telefono.size() > 0
-                    && request.resource.data.telefono.size() <= 30
-                    && (!("evento" in request.resource.data)
-                        || (request.resource.data.evento is string
-                            && request.resource.data.evento.size() <= 60))
-                    && (!("fecha" in request.resource.data)
-                        || (request.resource.data.fecha is string
-                            && request.resource.data.fecha.size() <= 30))
-                    && (!("cantidad" in request.resource.data)
-                        || (request.resource.data.cantidad is int
-                            && request.resource.data.cantidad > 0
-                            && request.resource.data.cantidad <= 10000))
-                    && (!("mensaje" in request.resource.data)
-                        || (request.resource.data.mensaje is string
-                            && request.resource.data.mensaje.size() <= 1000))
-                    && (!("creado" in request.resource.data)
-                        || request.resource.data.creado == request.time);
+      // Todos los campos, siempre: los manda crearCotizacion (src/lib/datos.js)
+      // con los largos de LARGOS_COTIZACION.
+      allow create: if esCotizacionValida(request.resource.data);
       allow read, update, delete: if esAdmin();
+    }
+
+    function esCotizacionValida(d) {
+      return d.keys().hasOnly(["nombre", "telefono", "evento", "diseno", "disenoId", "idea", "color", "aroma", "presentacion", "etiqueta", "fecha", "mensaje", "cantidad", "precioUnitario", "total", "anticipo", "estado", "creado"])
+                    && d.keys().hasAll(["nombre", "telefono", "evento", "diseno", "disenoId", "idea", "color", "aroma", "presentacion", "etiqueta", "fecha", "mensaje", "cantidad", "precioUnitario", "total", "anticipo", "estado", "creado"])
+                    && (d.nombre is string && d.nombre.size() <= 80 && d.nombre.size() >= 1)
+                    && (d.telefono is string && d.telefono.size() <= 30 && d.telefono.size() >= 1)
+                    && (d.evento is string && d.evento.size() <= 60 && d.evento.size() >= 1)
+                    && (d.diseno is string && d.diseno.size() <= 80)
+                    && (d.disenoId is string && d.disenoId.size() <= 40)
+                    && (d.idea is string && d.idea.size() <= 300)
+                    && (d.color is string && d.color.size() <= 40)
+                    && (d.aroma is string && d.aroma.size() <= 40)
+                    && (d.presentacion is string && d.presentacion.size() <= 20)
+                    && (d.etiqueta is string && d.etiqueta.size() <= 60)
+                    && (d.fecha is string && d.fecha.size() <= 10)
+                    && (d.mensaje is string && d.mensaje.size() <= 1500)
+                    && (d.cantidad is int && d.cantidad >= 1 && d.cantidad <= 10000)
+                    && (d.precioUnitario is int && d.precioUnitario >= 0 && d.precioUnitario <= 10000000)
+                    && (d.total is int && d.total >= 0 && d.total <= 100000000000)
+                    && (d.anticipo is int && d.anticipo >= 0 && d.anticipo <= 100000000000)
+                    && (d.estado == "nueva")
+                    && (d.creado == request.time);
     }
 
     // Pedidos enviados desde el carrito de la tienda. El público solo crea, con
