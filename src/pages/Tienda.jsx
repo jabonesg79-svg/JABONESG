@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDatos } from "../estado/contextos.js";
 import Hero from "./Hero.jsx";
 import Ficha from "./Ficha.jsx";
 import Carrito from "./Carrito.jsx";
 import { useCarrito } from "../estado/useCarrito.js";
-import SelectorCantidad from "./SelectorCantidad.jsx";
 import RecorridoEvento from "./RecorridoEvento.jsx";
 import { disenosDeEjemplo, TIPO_EVENTO_EJEMPLO } from "../lib/ejemplosEventos.js";
 import ComoFuncionaEventos from "./ComoFuncionaEventos.jsx";
@@ -15,6 +14,7 @@ import {
   ETIQUETA_ESTADO,
   estadoTienda,
   limitarCantidad,
+  lineaTarjeta,
   miniaturaDe,
   ordenarParaTienda,
   precioDesde,
@@ -56,16 +56,15 @@ const EVENTOS = [
   "Detalles empresariales",
 ];
 
-/** Mensaje para pedir (o preguntar por) un jabón, con la cantidad elegida.
-    `{jabon}` es solo el nombre: la plantilla pone lo demás. */
-const mensajePedido = (mensajes, p, cantidad) =>
-  estadoTienda(p) === "agotado"
-    ? armarMensaje(mensajes, "agotado", { jabon: p.nombre })
-    : armarMensaje(mensajes, "pedido", {
-        jabon: p.nombre,
-        cantidad,
-        total: money(cantidad * (Number(p.precioVenta) || 0)),
-      });
+/** Palabra por palabra, para que el recorte a dos líneas nunca deje una
+    palabra a medias (ver .pieza__beneficio). */
+const enPalabras = (texto) =>
+  texto.split(/\s+/).map((palabra, i) => (
+    <Fragment key={i}>
+      {i > 0 && " "}
+      <span>{palabra}</span>
+    </Fragment>
+  ));
 
 export default function Tienda() {
   const { productos, portada, contacto, testimonios, configEventos, tiposEvento, disenos, cargando } = useDatos();
@@ -74,12 +73,16 @@ export default function Tienda() {
   const [menuAbierto, setMenuAbierto] = useState(false);
   const [detalle, setDetalle] = useState(null);
   const [contactoALaVista, setContactoALaVista] = useState(false);
-  // Cantidad elegida por jabón; la tarjeta y la ficha comparten la misma.
+  // Cantidad elegida en la ficha; la tarjeta siempre agrega de a uno.
   const [cantidades, setCantidades] = useState({});
   const cantidadDe = (p) => limitarCantidad(cantidades[p.id] ?? 1, p);
   const cambiarCantidad = (p) => (n) => setCantidades((c) => ({ ...c, [p.id]: n }));
-  const enlacePedido = (p) =>
-    enlaceWhatsApp(contacto.whatsapp, mensajePedido(contacto.mensajes, p, cantidadDe(p)));
+  // Comprar es siempre por el carrito; WhatsApp directo queda solo para
+  // preguntar por un jabón agotado.
+  const enlaceAgotado = (p) =>
+    estadoTienda(p) === "agotado"
+      ? enlaceWhatsApp(contacto.whatsapp, armarMensaje(contacto.mensajes, "agotado", { jabon: p.nombre }))
+      : "";
 
   const carrito = useCarrito();
   const [carritoAbierto, setCarritoAbierto] = useState(false);
@@ -94,14 +97,14 @@ export default function Tienda() {
 
   const mostrarAviso = (texto, conEnlace) => {
     clearTimeout(temporizador.current);
-    setAviso({ texto, conEnlace, clave: Date.now() });
+    // La clave cambia en cada aviso para que vuelva a entrar con su animación.
+    setAviso((a) => ({ texto, conEnlace, clave: (a?.clave || 0) + 1 }));
     temporizador.current = setTimeout(() => setAviso(null), 3800);
   };
   useEffect(() => () => clearTimeout(temporizador.current), []);
 
-  /** Suma al carrito la cantidad del selector, sin pasar del stock. */
-  const agregarAlCarrito = (p) => {
-    const pedida = cantidadDe(p);
+  /** Suma `pedida` unidades al carrito, sin pasar del stock. */
+  const agregarAlCarrito = (p, pedida) => {
     const yaLleva = carrito.lineas.find((l) => l.id === p.id)?.cantidad || 0;
     const entraron = carrito.agregar(p, pedida);
     setCantidades((c) => ({ ...c, [p.id]: 1 }));
@@ -328,73 +331,78 @@ export default function Tienda() {
                 // La tarjeta usa la miniatura que ya trae el producto: el
                 // catálogo no lee ningún documento de fotos.
                 const foto = miniaturaDe(p);
-                const pedido = enlacePedido(p);
+                const linea = lineaTarjeta(p);
+                const preguntar = enlaceAgotado(p);
                 return (
                   <article
                     key={p.id}
                     className={`pieza revelar ${estado === "agotado" ? "pieza--agotada" : ""}`}
                   >
-                    <button
-                      className="pieza__abrir"
-                      onClick={() => setDetalle(p)}
-                      aria-label={`Ver detalle de ${p.nombre}`}
-                    >
-                      <div className="pieza__foto">
-                        {foto ? (
-                          <img
-                            src={foto}
-                            alt={`Jabón ${p.nombre}${p.aroma ? `, aroma ${p.aroma.toLowerCase()}` : ""}`}
-                            loading="lazy"
-                          />
-                        ) : (
-                          <LogoImagen
-                            variante="monograma"
-                            ancho={104}
-                            className="pieza__marca-agua"
-                            alt=""
-                          />
-                        )}
-                        <span className={`pieza__estado pieza__estado--${estado}`}>
-                          {ETIQUETA_ESTADO[estado]}
-                        </span>
-                        {p.ejemplo && <span className="pieza__ejemplo">Ejemplo</span>}
-                      </div>
-
-                      <h3 className="pieza__nombre">{p.nombre}</h3>
-                      {(p.beneficioCorto || p.aroma) && (
-                        <p className="pieza__beneficio">{p.beneficioCorto || p.aroma}</p>
+                    <div className="pieza__foto">
+                      {foto ? (
+                        <img
+                          src={foto}
+                          alt={`Jabón ${p.nombre}${p.aroma ? `, aroma ${p.aroma.toLowerCase()}` : ""}`}
+                          loading="lazy"
+                        />
+                      ) : (
+                        <LogoImagen
+                          variante="monograma"
+                          ancho={104}
+                          className="pieza__marca-agua"
+                          alt=""
+                        />
                       )}
-                      <p className="pieza__precio">{money(p.precioVenta)}</p>
-                    </button>
+                      {p.ejemplo && <span className="pieza__ejemplo">Ejemplo</span>}
+                    </div>
 
-                    {estado !== "agotado" && (
-                      <SelectorCantidad
-                        producto={p}
-                        cantidad={cantidadDe(p)}
-                        alCambiar={cambiarCantidad(p)}
-                      />
+                    {/* "Disponible" no se anuncia: es lo normal. */}
+                    {estado !== "disponible" && (
+                      <p className={`pieza__estado pieza__estado--${estado}`}>{ETIQUETA_ESTADO[estado]}</p>
                     )}
-
-                    {estado === "agotado" ? (
-                      pedido && (
-                        <a
-                          className="pieza__pedir"
-                          href={pedido}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                        >
-                          <Icono nombre="whatsapp" tam={16} />
-                          Preguntar
-                        </a>
-                      )
-                    ) : (
-                      <button className="pieza__pedir pieza__agregar" onClick={() => agregarAlCarrito(p)}>
-                        <Icono nombre="tienda" tam={16} />
-                        <span>
-                          Agregar<span className="pieza__pedir-extra"> al carrito</span>
-                        </span>
+                    {/* El botón del nombre se estira sobre toda la tarjeta: tocar
+                        cualquier parte abre la ficha, menos el botón de abajo. */}
+                    <h3 className="pieza__nombre">
+                      <button
+                        type="button"
+                        className="pieza__abrir"
+                        onClick={() => setDetalle(p)}
+                        aria-label={`Ver detalle de ${p.nombre}`}
+                      >
+                        {p.nombre}
                       </button>
-                    )}
+                    </h3>
+                    {linea && <p className="pieza__beneficio">{enPalabras(linea)}</p>}
+
+                    <div className="pieza__pie">
+                      <p className="pieza__precio">{money(p.precioVenta)}</p>
+                      {estado === "agotado" ? (
+                        preguntar && (
+                          <a
+                            className="pieza__pedir"
+                            href={preguntar}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            aria-label={`Preguntar por ${p.nombre} por WhatsApp`}
+                          >
+                            <Icono nombre="whatsapp" tam={16} />
+                            Preguntar
+                          </a>
+                        )
+                      ) : (
+                        <button
+                          type="button"
+                          className="pieza__pedir pieza__agregar"
+                          onClick={() => agregarAlCarrito(p, 1)}
+                          aria-label={`Agregar ${p.nombre} al carrito`}
+                        >
+                          <Icono nombre="tienda" tam={16} />
+                          <span>
+                            Agregar<span className="pieza__pedir-extra"> al carrito</span>
+                          </span>
+                        </button>
+                      )}
+                    </div>
                   </article>
                 );
               })}
@@ -533,10 +541,10 @@ export default function Tienda() {
       {detalle && (
         <Ficha
           producto={detalle}
-          enlacePedido={enlacePedido(detalle)}
+          enlaceAgotado={enlaceAgotado(detalle)}
           cantidad={cantidadDe(detalle)}
           alCambiarCantidad={cambiarCantidad(detalle)}
-          alAgregar={() => agregarAlCarrito(detalle)}
+          alAgregar={() => agregarAlCarrito(detalle, cantidadDe(detalle))}
           alCerrar={() => setDetalle(null)}
         />
       )}
@@ -564,6 +572,7 @@ export default function Tienda() {
         </div>
       )}
 
+      {/* Solo para dudas: los pedidos salen del carrito. */}
       {whatsapp && !carritoAbierto && (
         <a
           className={`whatsapp-flotante no-imprimir ${contactoALaVista ? "whatsapp-flotante--oculto" : ""}`}
@@ -572,7 +581,8 @@ export default function Tienda() {
           href={whatsapp}
           target="_blank"
           rel="noreferrer noopener"
-          aria-label="Escríbenos por WhatsApp"
+          aria-label="¿Dudas? Escríbenos por WhatsApp"
+          title="¿Dudas? Escríbenos"
         >
           <Icono nombre="whatsapp" tam={28} />
         </a>

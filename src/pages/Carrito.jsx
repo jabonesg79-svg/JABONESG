@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { marcarEnvio, puedeEnviar } from "../estado/useCarrito.js";
 import { crearPedidoWeb, leerProductosPorId } from "../lib/datos.js";
-import {
-  armarMensaje,
-  ENTREGAS,
-  LARGOS_PEDIDO,
-  listaPedido,
-  miniaturaDe,
-  totalLineas,
-} from "../lib/dominio.js";
+import { ENTREGAS, LARGOS_PEDIDO, mensajeCarrito, miniaturaDe, totalLineas } from "../lib/dominio.js";
 import { enlaceWhatsApp, money } from "../lib/formato.js";
 import { Boton, Icono, LogoImagen } from "../ui/index.jsx";
 import SelectorCantidad from "./SelectorCantidad.jsx";
@@ -16,13 +9,19 @@ import SelectorCantidad from "./SelectorCantidad.jsx";
 /** Lo que tarda como máximo el guardado antes de abrir WhatsApp igual. */
 const ESPERA_GUARDADO = 4000;
 
+/** Lo que se puede enfocar con Tab dentro del panel. */
+const ENFOCABLES =
+  'a[href], button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 const esComputador = () =>
   typeof window.matchMedia === "function" && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
 /**
- * Carrito de la tienda: panel lateral en computador, hoja desde abajo en
- * celular. Antes de mostrar el total y antes de enviar vuelve a leer stock y
- * precio de cada jabón; si algo cambió, lo ajusta y se lo dice a la clienta.
+ * Carrito de la tienda: panel lateral desde la derecha, en computador y en
+ * celular. Es el único camino de compra y termina en un solo botón, «Pedir
+ * por WhatsApp». Antes de mostrar el total y antes de enviar vuelve a leer
+ * stock y precio de cada jabón; si algo cambió, lo ajusta y se lo dice a la
+ * clienta.
  */
 export default function Carrito({ carrito, catalogo, contacto, alCerrar, alVerCatalogo }) {
   // Lo último leído del servidor manda sobre lo que trajo la tienda al cargar.
@@ -35,6 +34,7 @@ export default function Carrito({ carrito, catalogo, contacto, alCerrar, alVerCa
   const [confirmarVaciar, setConfirmarVaciar] = useState(false);
   const [trampa, setTrampa] = useState("");
   const cerrar = useRef(null);
+  const panel = useRef(null);
 
   const productoDe = useCallback(
     (id) => (id in frescos ? frescos[id] : catalogo.find((p) => p.id === id) || null),
@@ -96,15 +96,34 @@ export default function Carrito({ carrito, catalogo, contacto, alCerrar, alVerCa
       setAvisos(r.avisos);
       setRevisando(false);
     });
+    // Al cerrar, el foco vuelve a donde estaba (la bolsa o "Ver carrito").
+    const previo = document.activeElement;
     cerrar.current?.focus();
     const antes = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const tecla = (e) => e.key === "Escape" && alCerrar();
+    // Escape cierra; Tab y Mayús+Tab dan la vuelta sin salir del panel.
+    const tecla = (e) => {
+      if (e.key === "Escape") return alCerrar();
+      if (e.key !== "Tab" || !panel.current) return;
+      const enfocables = [...panel.current.querySelectorAll(ENFOCABLES)].filter((el) => el.offsetParent !== null);
+      if (!enfocables.length) return;
+      const primero = enfocables[0];
+      const ultimo = enfocables[enfocables.length - 1];
+      const dentro = panel.current.contains(document.activeElement);
+      if (e.shiftKey && (document.activeElement === primero || !dentro)) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && (document.activeElement === ultimo || !dentro)) {
+        e.preventDefault();
+        primero.focus();
+      }
+    };
     window.addEventListener("keydown", tecla);
     return () => {
       vigente = false;
       document.body.style.overflow = antes;
       window.removeEventListener("keydown", tecla);
+      if (previo instanceof HTMLElement && previo.isConnected) previo.focus();
     };
   }, [alCerrar]);
 
@@ -136,7 +155,7 @@ export default function Carrito({ carrito, catalogo, contacto, alCerrar, alVerCa
     const revision = await revisar();
     if (revision.avisos.length) {
       pestana?.close();
-      setAvisos([...revision.avisos, "Revisa los cambios y vuelve a tocar «Enviar pedido»."]);
+      setAvisos([...revision.avisos, "Revisa los cambios y vuelve a tocar «Pedir por WhatsApp»."]);
       setEnviando(false);
       return;
     }
@@ -149,14 +168,7 @@ export default function Carrito({ carrito, catalogo, contacto, alCerrar, alVerCa
     const limpio = Object.fromEntries(
       Object.keys(LARGOS_PEDIDO).map((k) => [k, String(datos[k] || "").trim().slice(0, LARGOS_PEDIDO[k])]),
     );
-    const mensaje = armarMensaje(contacto.mensajes, "carrito", {
-      lista: listaPedido(pedido),
-      total: money(totalPedido),
-      nombre: limpio.nombre,
-      ciudad: limpio.ciudad,
-      entrega: limpio.entrega,
-      notas: limpio.notas,
-    });
+    const mensaje = mensajeCarrito(contacto.mensajes, pedido, limpio);
     const enlace = enlaceWhatsApp(contacto.whatsapp, mensaje);
 
     // Si guardar falla o tarda, WhatsApp se abre igual: el pedido no se pierde.
@@ -187,7 +199,13 @@ export default function Carrito({ carrito, catalogo, contacto, alCerrar, alVerCa
   return (
     <>
       <div className="carrito-tienda__velo" onClick={alCerrar} aria-hidden="true" />
-      <aside className="carrito-tienda" role="dialog" aria-modal="true" aria-labelledby="carrito-titulo">
+      <aside
+        ref={panel}
+        className="carrito-tienda"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="carrito-titulo"
+      >
         <header className="carrito-tienda__cabecera">
           <h2 id="carrito-titulo" className="carrito-tienda__titulo">
             Tu carrito
@@ -334,7 +352,7 @@ export default function Carrito({ carrito, catalogo, contacto, alCerrar, alVerCa
                 <strong>{money(total)}</strong>
               </p>
               <Boton icono="whatsapp" bloque onClick={enviar} disabled={enviando || revisando}>
-                {enviando ? "Preparando tu pedido..." : revisando ? "Revisando el stock..." : "Enviar pedido por WhatsApp"}
+                {enviando ? "Preparando tu pedido..." : revisando ? "Revisando el stock..." : "Pedir por WhatsApp"}
               </Boton>
               {confirmarVaciar ? (
                 <p className="carrito-tienda__vaciar">

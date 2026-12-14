@@ -6,7 +6,10 @@ const pesos = new Intl.NumberFormat("es-CO", {
 
 const numero = new Intl.NumberFormat("es-CO");
 
-export const money = (valor) => pesos.format(Number(valor) || 0);
+/** "$8.000": Intl deja un espacio duro entre el signo y la cifra; se quita
+    para que el precio se lea como una sola pieza en la tienda, el panel, los
+    PDF y WhatsApp. */
+export const money = (valor) => pesos.format(Number(valor) || 0).replace(/\s/g, "");
 
 export const num = (valor) => numero.format(Number(valor) || 0);
 

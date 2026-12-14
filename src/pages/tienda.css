@@ -298,38 +298,30 @@ a.nav__enlace:hover { color: var(--caramelo); }
 .chip:hover { border-color: var(--cacao); color: var(--cacao); }
 .chip.activo { background: var(--salvia); border-color: var(--salvia); color: var(--marfil); }
 
-/* Flex centrado en vez de grid: con pocos jabones la fila queda al centro
-   y no recostada a la izquierda con un hueco vacío al lado. */
+/* Grilla fija: cuatro columnas en computador y dos en el celular. El ítem
+   que sobra se queda a la izquierda de su fila, nunca centrado. */
 .rejilla {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--hueco-grande) var(--hueco);
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 32px;
+  justify-items: stretch;
+}
+@media (min-width: 861px) {
+  .rejilla { grid-template-columns: repeat(4, 1fr); }
 }
 
+/* Cada tarjeta es un bloque completo: foto, textos, precio y botón adentro.
+   El pie (precio y botón) baja con margin-top:auto, así todas las tarjetas
+   de una fila miden igual aunque los textos tengan distinto largo. */
 .pieza {
-  flex: 0 1 260px;
+  position: relative;
+  height: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
   transition: opacity var(--transicion);
 }
-
-/* Toda la parte de arriba abre la ficha; el pedido va aparte. */
-.pieza__abrir {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  text-align: left;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.pieza__abrir:focus-visible { outline-offset: 4px; }
 
 .pieza__foto {
   position: relative;
@@ -350,28 +342,51 @@ a.nav__enlace:hover { color: var(--caramelo); }
   object-fit: cover;
   transition: transform var(--transicion);
 }
-.pieza__abrir:hover .pieza__foto img { transform: scale(1.03); }
+.pieza:hover .pieza__foto img { transform: scale(1.03); }
 
-.pieza__estado,
+/* El nombre es el botón que abre la ficha; su ::after cubre toda la tarjeta. */
+.pieza__abrir {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.pieza__abrir::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: var(--radio-imagen);
+}
+.pieza__abrir:focus-visible { outline: none; }
+.pieza__abrir:focus-visible::after { outline: 2px solid var(--taupe-claro); outline-offset: 4px; }
+
+/* Nuevo o agotado: texto pequeño sobre el nombre, fuera de la foto. */
+.pieza__estado {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  line-height: 1.4;
+  max-width: none;
+}
+.pieza__estado--nuevo { color: var(--caramelo); }
+.pieza__estado--agotado { color: var(--taupe); }
+/* Abajo a la izquierda de la foto; solo existe en las muestras de desarrollo. */
 .pieza__ejemplo {
   position: absolute;
-  top: 10px;
+  bottom: 10px;
+  left: 10px;
   padding: 4px 10px;
   border-radius: var(--radio-pildora);
   font-size: 10px;
   font-weight: 500;
   letter-spacing: var(--tracking-label);
   text-transform: uppercase;
-}
-.pieza__estado { left: 10px; }
-.pieza__estado--disponible { background: var(--marfil); color: var(--salvia-honda); }
-.pieza__estado--nuevo { background: var(--caramelo); color: var(--marfil); }
-.pieza__estado--agotado { background: var(--marfil); color: var(--taupe); }
-/* Abajo, para no chocar con el estado en tarjetas angostas. */
-.pieza__ejemplo {
-  top: auto;
-  bottom: 10px;
-  left: 10px;
   background: color-mix(in srgb, var(--cacao) 70%, transparent);
   color: var(--marfil);
 }
@@ -385,11 +400,28 @@ a.nav__enlace:hover { color: var(--caramelo); }
   text-transform: none;
   letter-spacing: -0.01em;
 }
+/* Dos líneas como máximo. Cada palabra va en su propio inline-block: el
+   recorte salta la palabra entera en vez de dejarla a medias. */
 .pieza__beneficio {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   font-size: 13px;
   line-height: 1.5;
   color: var(--taupe);
   max-width: none;
+}
+.pieza__beneficio > span { display: inline-block; }
+
+.pieza__pie {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 6px;
 }
 .pieza__precio {
   font-family: var(--fuente-display);
@@ -398,12 +430,14 @@ a.nav__enlace:hover { color: var(--caramelo); }
   color: var(--caramelo);
 }
 
+/* Por encima del ::after del nombre: el botón no abre la ficha. */
 .pieza__pedir {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-top: auto;
   padding: 11px 16px;
   border: 1px solid var(--salvia);
   border-radius: var(--radio-pildora);
@@ -415,7 +449,7 @@ a.nav__enlace:hover { color: var(--caramelo); }
 }
 .pieza__pedir:hover { background: var(--salvia); color: var(--marfil); }
 
-/* Selector de cantidad (tarjeta y ficha) */
+/* Selector de cantidad (ficha y carrito) */
 .cantidad { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .cantidad__control {
   display: inline-flex;
@@ -448,10 +482,6 @@ a.nav__enlace:hover { color: var(--caramelo); }
 .cantidad__aviso { font-size: 12px; color: var(--caramelo); }
 .cantidad__total { font-size: 13px; color: var(--taupe); font-variant-numeric: tabular-nums; }
 .cantidad__total strong { color: var(--cacao); font-weight: 600; }
-/* En la tarjeta, el selector va pegado abajo y con lugar reservado para el
-   aviso y el total: así la fila de tarjetas no se descuadra al usarlo. */
-.pieza .cantidad { margin-top: auto; min-height: 92px; }
-.pieza .cantidad + .pieza__pedir { margin-top: 0; }
 .cantidad--grande .cantidad__boton { width: 48px; height: 48px; }
 .cantidad--grande .cantidad__valor { min-width: 44px; font-size: 20px; }
 .cantidad--grande .cantidad__total { font-size: 15px; }
@@ -464,8 +494,6 @@ a.nav__enlace:hover { color: var(--caramelo); }
 .pieza--agotada .pieza__pedir:hover { background: var(--crema); color: var(--cacao); }
 
 @media (max-width: 560px) {
-  .rejilla { gap: var(--hueco) 14px; }
-  .pieza { flex-basis: calc(50% - 7px); }
   .pieza__nombre { font-size: 17px; }
   .pieza__precio { font-size: 17px; }
   .pieza__beneficio { font-size: 12px; }
@@ -475,7 +503,6 @@ a.nav__enlace:hover { color: var(--caramelo); }
   .cantidad__control { align-self: stretch; justify-content: space-between; }
   .cantidad__boton { width: 44px; height: 44px; }
   .cantidad__total { font-size: 11.5px; }
-  .pieza .cantidad { min-height: 98px; }
 }
 
 /* --- Ficha de detalle --- */
@@ -511,7 +538,14 @@ a.nav__enlace:hover { color: var(--caramelo); }
 .ficha__miniatura.activa { opacity: 1; border-color: var(--cacao); }
 
 .ficha__texto { display: flex; flex-direction: column; gap: 16px; }
-.ficha__estado { position: static; display: inline-block; margin-left: 12px; vertical-align: middle; border: 1px solid var(--beige); }
+.ficha__estado {
+  display: inline-block;
+  margin-left: 12px;
+  padding: 4px 10px;
+  vertical-align: middle;
+  border: 1px solid var(--beige);
+  border-radius: var(--radio-pildora);
+}
 .ficha__lema { font-family: var(--fuente-display); font-size: 19px; line-height: 1.4; color: var(--cacao); }
 .ficha__descripcion { color: var(--taupe); }
 .ficha__beneficios { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
@@ -863,17 +897,6 @@ a.nav__enlace:hover { color: var(--caramelo); }
 
 .ficha__compra { display: flex; flex-direction: column; align-items: center; gap: 12px; margin-top: 4px; }
 .ficha__compra > .boton { width: 100%; }
-.ficha__solo {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px;
-  font-size: 13px;
-  color: var(--taupe);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.ficha__solo:hover { color: var(--salvia-honda); }
 
 /* Aviso "Agregado ✓ · Ver carrito": abajo, sin tapar el botón flotante. */
 .aviso-carrito {
@@ -910,7 +933,7 @@ a.nav__enlace:hover { color: var(--caramelo); }
   .aviso-carrito { left: 16px; right: 88px; transform: none; max-width: none; justify-content: space-between; font-size: 13px; }
 }
 
-/* Panel: lateral en computador, hoja desde abajo en celular */
+/* Panel lateral desde la derecha, en computador y en celular */
 .carrito-tienda__velo {
   position: fixed;
   inset: 0;
@@ -1087,15 +1110,6 @@ button.carrito-tienda__vaciar { text-decoration: underline; text-underline-offse
 }
 
 @media (max-width: 620px) {
-  .carrito-tienda {
-    top: auto;
-    left: 0;
-    width: 100%;
-    max-height: calc(100dvh - 48px);
-    min-height: 55dvh;
-    border-radius: 16px 16px 0 0;
-    animation-name: carrito-hoja;
-  }
   .carrito-tienda__cabecera { padding: 14px 10px 10px 18px; }
   .carrito-tienda__cuerpo { padding: 4px 18px 20px; }
   .carrito-tienda__pie { padding: 12px 18px calc(12px + env(safe-area-inset-bottom)); gap: 6px; }
@@ -1105,4 +1119,3 @@ button.carrito-tienda__vaciar { text-decoration: underline; text-underline-offse
   .carrito-tienda .cantidad__control { align-self: flex-start; }
   .carrito-tienda__total strong { font-size: 22px; }
 }
-@keyframes carrito-hoja { from { transform: translateY(40px); opacity: 0; } }

@@ -25,7 +25,10 @@ const RAZONES = [
 
 const PASOS = [
   { titulo: "Elige", texto: "Mira el catálogo y abre la ficha del jabón que te guste." },
-  { titulo: "Escríbenos", texto: "Toca «Pedir por WhatsApp»: el mensaje ya va con el jabón, la cantidad y el total." },
+  {
+    titulo: "Pídelo",
+    texto: "Agrégalo al carrito y toca «Pedir por WhatsApp»: el mensaje ya va con tus jabones, las cantidades y el total.",
+  },
   { titulo: "Paga", texto: "Transferencia bancaria, Nequi, Daviplata o efectivo." },
   { titulo: "Recíbelo", texto: "Enviamos a todo el país y coordinamos entregas locales." },
 ];

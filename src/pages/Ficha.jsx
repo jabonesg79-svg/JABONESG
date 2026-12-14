@@ -1,8 +1,14 @@
 import { useState } from "react";
-import { ETIQUETA_ESTADO, estadoTienda, fotosDe } from "../lib/dominio.js";
+import {
+  ETIQUETA_ESTADO,
+  estadoTienda,
+  fotosDe,
+  LARGO_BENEFICIO_CORTO,
+  sinPalabraCortada,
+} from "../lib/dominio.js";
 import { beneficiosGuardados, nombreGuardado } from "../lib/catalogos.js";
 import { money } from "../lib/formato.js";
-import { Boton, Icono, LogoImagen, Modal } from "../ui/index.jsx";
+import { Boton, LogoImagen, Modal } from "../ui/index.jsx";
 import FotoProducto from "../ui/FotoProducto.jsx";
 import SelectorCantidad from "./SelectorCantidad.jsx";
 
@@ -10,7 +16,7 @@ import SelectorCantidad from "./SelectorCantidad.jsx";
  * Ficha de detalle de un jabón en la tienda. Solo muestra lo que está lleno:
  * un producto cargado a medias se ve corto, nunca con huecos.
  */
-export default function Ficha({ producto: p, enlacePedido, cantidad, alCambiarCantidad, alAgregar, alCerrar }) {
+export default function Ficha({ producto: p, enlaceAgotado, cantidad, alCambiarCantidad, alAgregar, alCerrar }) {
   const fotos = fotosDe(p);
   const [actual, setActual] = useState(0);
   const estado = estadoTienda(p);
@@ -23,6 +29,8 @@ export default function Ficha({ producto: p, enlacePedido, cantidad, alCambiarCa
     ["Presentación", nombreGuardado(p, "presentacion")],
   ].filter(([, valor]) => valor);
   const beneficios = beneficiosGuardados(p);
+  // Igual que en la tarjeta: lo cortado por el tope de Inventario no termina a media palabra.
+  const lema = sinPalabraCortada(p.beneficioCorto, LARGO_BENEFICIO_CORTO);
 
   return (
     <Modal ancho titulo={p.nombre} alCerrar={alCerrar}>
@@ -65,12 +73,14 @@ export default function Ficha({ producto: p, enlacePedido, cantidad, alCambiarCa
         <div className="ficha__texto">
           <p>
             <span className="pieza__precio">{money(p.precioVenta)}</span>
-            <span className={`pieza__estado pieza__estado--${estado} ficha__estado`}>
-              {ETIQUETA_ESTADO[estado]}
-            </span>
+            {estado !== "disponible" && (
+              <span className={`pieza__estado pieza__estado--${estado} ficha__estado`}>
+                {ETIQUETA_ESTADO[estado]}
+              </span>
+            )}
           </p>
 
-          {p.beneficioCorto && <p className="ficha__lema">{p.beneficioCorto}</p>}
+          {lema && <p className="ficha__lema">{lema}</p>}
           {p.descripcion && <p className="ficha__descripcion">{p.descripcion}</p>}
 
           {beneficios.length > 0 && (
@@ -116,9 +126,10 @@ export default function Ficha({ producto: p, enlacePedido, cantidad, alCambiarCa
             />
           )}
 
+          {/* Se compra solo por el carrito: WhatsApp directo es para el agotado. */}
           {estado === "agotado" ? (
-            enlacePedido && (
-              <a className="ficha__pedir" href={enlacePedido} target="_blank" rel="noreferrer noopener">
+            enlaceAgotado && (
+              <a className="ficha__pedir" href={enlaceAgotado} target="_blank" rel="noreferrer noopener">
                 <Boton icono="whatsapp" bloque>
                   Preguntar cuándo vuelve
                 </Boton>
@@ -129,11 +140,6 @@ export default function Ficha({ producto: p, enlacePedido, cantidad, alCambiarCa
               <Boton icono="tienda" bloque onClick={alAgregar}>
                 Agregar al carrito
               </Boton>
-              {enlacePedido && (
-                <a className="ficha__solo" href={enlacePedido} target="_blank" rel="noreferrer noopener">
-                  <Icono nombre="whatsapp" tam={15} /> o pídelo solo por WhatsApp
-                </a>
-              )}
             </div>
           )}
         </div>

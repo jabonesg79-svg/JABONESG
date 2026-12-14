@@ -1,5 +1,5 @@
 import { money } from "./formato.js";
-import { pedidoEventoADocumento } from "./catalogos.js";
+import { beneficiosGuardados, pedidoEventoADocumento } from "./catalogos.js";
 
 /* Vocabulario del negocio: jabones artesanales.
    Aromas, colores, presentaciones, líneas, tipos de piel y beneficios ya no
@@ -88,6 +88,32 @@ export const limitarCantidad = (cantidad, p) =>
 
 export const ETIQUETA_ESTADO = { disponible: "Disponible", nuevo: "Nuevo", agotado: "Agotado" };
 
+/** Tope del "Beneficio corto" en Inventario. Lo que se pegó más largo quedó
+    cortado justo ahí, a veces a media palabra ("aroma a vainill"). */
+export const LARGO_BENEFICIO_CORTO = 80;
+
+/** Un texto que llegó justo al tope y no cierra con puntuación se cortó: se
+    quita la última palabra (quizá a medias) y se ponen puntos suspensivos.
+
+    Desde aquí no se sabe si esa última palabra quedó entera: el campo de
+    Inventario tiene maxLength y el navegador corta lo pegado justo en el tope,
+    sin avisar ("aroma a vainill"). Por eso se sacrifica siempre, aunque a veces
+    estuviera completa ("con una agradable" queda "con una…"): mejor una
+    palabra de menos que una a medias. */
+export const sinPalabraCortada = (texto, largo) => {
+  const t = String(texto || "").trim();
+  if (!largo || t.length < largo || /[.!?…)]$/.test(t)) return t;
+  const corte = t.lastIndexOf(" ");
+  if (corte <= 0) return t;
+  return `${t.slice(0, corte).replace(/[\s,;:.\-–—]+$/, "")}…`;
+};
+
+/** La línea bajo el nombre en la tarjeta: siempre un beneficio, nunca el
+    aroma (el aroma va en la ficha). El beneficio corto y, si falta, el
+    primer beneficio del catálogo. */
+export const lineaTarjeta = (producto) =>
+  sinPalabraCortada(producto?.beneficioCorto, LARGO_BENEFICIO_CORTO) || beneficiosGuardados(producto)[0] || "";
+
 const PESO_ESTADO = { nuevo: 0, disponible: 1, agotado: 2 };
 
 /** Nuevos primero, agotados siempre al final; dentro de cada grupo se respeta el orden de llegada. */
@@ -168,8 +194,6 @@ export const CONTACTO_POR_DEFECTO = {
 /** Plantillas de los mensajes que la tienda deja escritos en WhatsApp. Se
     editan en Panel → Contacto; una plantilla vacía usa la de aquí. */
 export const MENSAJES_POR_DEFECTO = {
-  pedido:
-    "¡Hola, JabonesG! 🌿 Me interesa el *{jabon}*.\nCantidad: {cantidad} ({total})\n¿Me cuentas cómo hago el pedido?\nCiudad: ",
   agotado:
     "Hola 🌿 Vi que el *{jabon}* está agotado. ¿Me avisas cuando vuelva a estar disponible?",
   // Sale del recorrido de eventos. Un dato vacío borra su trozo de línea, así
@@ -177,8 +201,9 @@ export const MENSAJES_POR_DEFECTO = {
   evento:
     "¡Hola, JabonesG! 🌿 Quiero cotizar recordatorios para mi *{evento}*.\nDiseño: *{diseno}*\nColor: {color} · Aroma: {aroma}\nPresentación: {presentacion}\nEtiqueta: “{etiqueta}”\nCantidad: {cantidad} · Total estimado: {total}\nAnticipo: {anticipo}\nFecha del evento: {fecha}\nNombre: {nombre}\nCiudad: ",
   general: "¡Hola, JabonesG! 🌿 Quiero información sobre sus jabones.",
-  carrito:
-    "¡Hola, JabonesG! 🌿 Quiero hacer este pedido:\n{lista}\n*Total: {total}*\nNombre: {nombre}\nCiudad: {ciudad} · {entrega}\n{notas}\n¿Me confirmas disponibilidad y envío?",
+  // El único camino de compra: carrito y WhatsApp. Sin datos de la clienta
+  // quedan solo el saludo, la lista y el total; lo que llene va debajo.
+  carrito: "Hola, quiero pedir:\n{lista}\nTotal: {total}\nNombre: {nombre}\nCiudad: {ciudad} · {entrega}\n{notas}",
 };
 
 /** Todas las variables de "Cotizar evento" vacías salvo el evento: así un
@@ -203,7 +228,6 @@ export const mensajesParaRecorrido = (mensajes) =>
   mensajes?.evento && !mensajes.evento.includes("{diseno}") ? { ...mensajes, evento: "" } : mensajes;
 
 export const MENSAJES_WHATSAPP = [
-  { id: "pedido", titulo: "Pedir un jabón", variables: ["jabon", "cantidad", "total"] },
   { id: "agotado", titulo: "Jabón agotado", variables: ["jabon"] },
   {
     id: "evento",
@@ -241,7 +265,7 @@ export const EJEMPLO_MENSAJE = {
   aroma: "Lavanda",
   presentacion: "Empacado listo para el evento",
   etiqueta: "Gracias por acompañarnos · Baby shower de Emilia",
-  anticipo: "$ 145.000 (50%)",
+  anticipo: "$145.000 (50%)",
   fecha: "sábado, 12 de diciembre de 2026",
   lista: listaPedido([{ nombre: "Jabón de avena y miel", cantidad: 2, precio: 15000 }]),
   nombre: "Laura",
@@ -277,12 +301,24 @@ export const armarMensaje = (mensajes, id, valores = {}) => {
   return lineas.join("\n");
 };
 
-/** Una línea por jabón para {lista}: "• 2 × *Jabón de carbón* — $ 30.000". */
+/** Una línea por jabón para {lista}: "• 2 x Jabón de carbón — $30.000". */
 export function listaPedido(lineas) {
   return lineas
-    .map((l) => `• ${l.cantidad} × *${l.nombre}* — ${money(l.cantidad * l.precio)}`)
+    .map((l) => `• ${l.cantidad} x ${l.nombre} — ${money((Number(l.cantidad) || 0) * (Number(l.precio) || 0))}`)
     .join("\n");
 }
+
+/** Mensaje del carrito para WhatsApp. `lineas` son { nombre, cantidad, precio };
+    los datos que la clienta dejó vacíos no dejan renglón. */
+export const mensajeCarrito = (mensajes, lineas, datos = {}) =>
+  armarMensaje(mensajes, "carrito", {
+    lista: listaPedido(lineas),
+    total: money(totalLineas(lineas)),
+    nombre: datos.nombre || "",
+    ciudad: datos.ciudad || "",
+    entrega: datos.entrega || "",
+    notas: datos.notas || "",
+  });
 
 /* ---------- Carrito y pedidos web ---------- */
 

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useDatos } from "../estado/contextos.js";
 import {
+  LARGO_BENEFICIO_CORTO,
   PRODUCTO_VACIO,
   esUrlFoto,
   estadoStock,
@@ -548,7 +549,7 @@ export default function Inventario() {
                 placeholder="Ej.: Calma y exfolia suave, ideal para uso diario."
                 value={form.beneficioCorto || ""}
                 onChange={campo("beneficioCorto")}
-                maxLength={80}
+                maxLength={LARGO_BENEFICIO_CORTO}
                 pista="Una línea bajo el nombre en la tarjeta del catálogo"
               />
             </div>
