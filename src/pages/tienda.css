@@ -299,15 +299,16 @@ a.nav__enlace:hover { color: var(--caramelo); }
 .chip.activo { background: var(--salvia); border-color: var(--salvia); color: var(--marfil); }
 
 /* Grilla fija: cuatro columnas en computador y dos en el celular. El ítem
-   que sobra se queda a la izquierda de su fila, nunca centrado. */
+   que sobra se queda a la izquierda de su fila, nunca centrado. Separación
+   16px en el celular y 32px en computador. */
 .rejilla {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 32px;
+  gap: 16px;
   justify-items: stretch;
 }
 @media (min-width: 861px) {
-  .rejilla { grid-template-columns: repeat(4, 1fr); }
+  .rejilla { grid-template-columns: repeat(4, 1fr); gap: 32px; }
 }
 
 /* Cada tarjeta es un bloque completo: foto, textos, precio y botón adentro.

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useDatos } from "../estado/contextos.js";
 import {
+  contadorBeneficioCorto,
   LARGO_BENEFICIO_CORTO,
   PRODUCTO_VACIO,
   esUrlFoto,
@@ -97,6 +98,7 @@ export default function Inventario() {
     setForm((f) => ({ ...f, [`${clave}Id`]: id, [`${clave}Nombre`]: nombre, [clave]: nombre }));
 
   const faltan = form ? faltaParaTienda({ ...form, fotos: fotos.map((f) => f.clave) }) : [];
+  const contador = contadorBeneficioCorto(form?.beneficioCorto);
 
   const abrirNuevo = () => {
     setEditandoId(null);
@@ -543,15 +545,29 @@ export default function Inventario() {
               <EditorFotos productoId={editandoId} fotos={fotos} alCambiar={setFotos} />
             </div>
 
-            <div className="formulario__ancho">
-              <Campo
-                etiqueta="Beneficio corto"
-                placeholder="Ej.: Calma y exfolia suave, ideal para uso diario."
-                value={form.beneficioCorto || ""}
-                onChange={campo("beneficioCorto")}
-                maxLength={LARGO_BENEFICIO_CORTO}
-                pista="Una línea bajo el nombre en la tarjeta del catálogo"
-              />
+            {/* Contador y pista fuera del <label>: dentro entrarían en el nombre
+                del campo y el lector lo repetiría en cada tecla. Se enlazan con
+                aria-describedby y se leen al entrar al campo. */}
+            <div className="formulario__ancho campo">
+              <Campo etiqueta="Beneficio corto">
+                <input
+                  className="campo__control"
+                  placeholder="Ej.: Calma y exfolia suave, ideal para uso diario."
+                  value={form.beneficioCorto || ""}
+                  onChange={campo("beneficioCorto")}
+                  maxLength={LARGO_BENEFICIO_CORTO}
+                  aria-describedby="beneficio-corto-contador beneficio-corto-pista"
+                />
+              </Campo>
+              <span
+                id="beneficio-corto-contador"
+                className={`campo__contador${contador.aviso ? " campo__contador--aviso" : ""}`}
+              >
+                {contador.texto}
+              </span>
+              <span id="beneficio-corto-pista" className="campo__pista">
+                Una línea bajo el nombre en la tarjeta del catálogo
+              </span>
             </div>
 
             <ChipsCatalogo

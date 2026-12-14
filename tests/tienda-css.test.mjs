@@ -46,14 +46,16 @@ test("rejilla: grid de 2 columnas fuera de cualquier media query", () => {
   const cuerpo = base.map((r) => r.cuerpo).join(";");
   assert.equal(declaracion(cuerpo, "display"), "grid");
   assert.equal(declaracion(cuerpo, "grid-template-columns"), "repeat(2, 1fr)");
-  assert.equal(declaracion(cuerpo, "gap"), "32px");
+  assert.equal(declaracion(cuerpo, "gap"), "16px");
   assert.equal(declaracion(cuerpo, "justify-items"), "stretch");
 });
 
-test("rejilla: 4 columnas desde 861px", () => {
+test("rejilla: 4 columnas y gap 32px desde 861px", () => {
   const ancha = reglas(".rejilla").filter((r) => /min-width:\s*861px/.test(r.media));
   assert.ok(ancha.length > 0, "no hay .rejilla dentro de @media (min-width: 861px)");
-  assert.equal(declaracion(ancha.map((r) => r.cuerpo).join(";"), "grid-template-columns"), "repeat(4, 1fr)");
+  const cuerpo = ancha.map((r) => r.cuerpo).join(";");
+  assert.equal(declaracion(cuerpo, "grid-template-columns"), "repeat(4, 1fr)");
+  assert.equal(declaracion(cuerpo, "gap"), "32px");
 });
 
 test("rejilla: nada de auto-fill, auto-fit, centrado ni flex en ninguna regla", () => {
@@ -61,7 +63,14 @@ test("rejilla: nada de auto-fill, auto-fit, centrado ni flex en ninguna regla", 
     assert.doesNotMatch(r.cuerpo, /auto-fill|auto-fit/);
     assert.notEqual(declaracion(r.cuerpo, "justify-content"), "center");
     assert.notEqual(declaracion(r.cuerpo, "display"), "flex");
-    assert.equal(declaracion(r.cuerpo, "gap") ?? "32px", "32px");
+  }
+});
+
+test("rejilla: solo dos valores de gap, 16px en el celular y 32px desde 861px", () => {
+  for (const r of reglas(".rejilla")) {
+    const gap = declaracion(r.cuerpo, "gap");
+    if (gap === null) continue;
+    assert.equal(gap, /min-width:\s*861px/.test(r.media) ? "32px" : "16px", `gap ${gap} en "${r.media || "base"}"`);
   }
 });
 

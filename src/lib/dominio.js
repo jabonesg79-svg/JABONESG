@@ -90,7 +90,20 @@ export const ETIQUETA_ESTADO = { disponible: "Disponible", nuevo: "Nuevo", agota
 
 /** Tope del "Beneficio corto" en Inventario. Lo que se pegó más largo quedó
     cortado justo ahí, a veces a media palabra ("aroma a vainill"). */
-export const LARGO_BENEFICIO_CORTO = 80;
+export const LARGO_BENEFICIO_CORTO = 90;
+
+/** Tope anterior. Los textos guardados cuando el campo cortaba en 80 siguen
+    en la base con la última palabra a medias; hay que seguir reconociéndolos. */
+export const LARGO_BENEFICIO_CORTO_ANTERIOR = 80;
+
+/** Pasado este largo el contador de Inventario se pone en aviso (caramelo). */
+export const AVISO_BENEFICIO_CORTO = 70;
+
+/** Contador del campo "Beneficio corto": "N/90" y si ya está cerca del tope. */
+export const contadorBeneficioCorto = (texto) => {
+  const n = String(texto ?? "").length;
+  return { texto: `${n}/${LARGO_BENEFICIO_CORTO}`, aviso: n > AVISO_BENEFICIO_CORTO };
+};
 
 /** Un texto que llegó justo al tope y no cierra con puntuación se cortó: se
     quita la última palabra (quizá a medias) y se ponen puntos suspensivos.
@@ -108,11 +121,25 @@ export const sinPalabraCortada = (texto, largo) => {
   return `${t.slice(0, corte).replace(/[\s,;:.\-–—]+$/, "")}…`;
 };
 
+/** El beneficio corto listo para mostrar (tarjeta y ficha), sin palabra a medias.
+
+    Se cortó en el tope de hoy (90) o, si se guardó antes, en el de entonces
+    (80). sinPalabraCortada solo mira un tope, y con 90 un texto viejo de 80
+    ("aroma a vainill") ya no lo alcanzaría: por eso un texto de exactamente 80
+    sin puntuación final también se trata como cortado. Costo: uno nuevo de
+    justo 80 caracteres sin punto pierde su última palabra; preferible a dejar
+    a la vista los viejos a medias. */
+export const lemaBeneficioCorto = (texto) => {
+  const t = String(texto || "").trim();
+  const tope = t.length === LARGO_BENEFICIO_CORTO_ANTERIOR ? LARGO_BENEFICIO_CORTO_ANTERIOR : LARGO_BENEFICIO_CORTO;
+  return sinPalabraCortada(t, tope);
+};
+
 /** La línea bajo el nombre en la tarjeta: siempre un beneficio, nunca el
     aroma (el aroma va en la ficha). El beneficio corto y, si falta, el
     primer beneficio del catálogo. */
 export const lineaTarjeta = (producto) =>
-  sinPalabraCortada(producto?.beneficioCorto, LARGO_BENEFICIO_CORTO) || beneficiosGuardados(producto)[0] || "";
+  lemaBeneficioCorto(producto?.beneficioCorto) || beneficiosGuardados(producto)[0] || "";
 
 const PESO_ESTADO = { nuevo: 0, disponible: 1, agotado: 2 };
 

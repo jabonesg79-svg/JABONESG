@@ -3,8 +3,7 @@ import {
   ETIQUETA_ESTADO,
   estadoTienda,
   fotosDe,
-  LARGO_BENEFICIO_CORTO,
-  sinPalabraCortada,
+  lemaBeneficioCorto,
 } from "../lib/dominio.js";
 import { beneficiosGuardados, nombreGuardado } from "../lib/catalogos.js";
 import { money } from "../lib/formato.js";
@@ -30,7 +29,7 @@ export default function Ficha({ producto: p, enlaceAgotado, cantidad, alCambiarC
   ].filter(([, valor]) => valor);
   const beneficios = beneficiosGuardados(p);
   // Igual que en la tarjeta: lo cortado por el tope de Inventario no termina a media palabra.
-  const lema = sinPalabraCortada(p.beneficioCorto, LARGO_BENEFICIO_CORTO);
+  const lema = lemaBeneficioCorto(p.beneficioCorto);
 
   return (
     <Modal ancho titulo={p.nombre} alCerrar={alCerrar}>

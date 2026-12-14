@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { enlaceWhatsApp, money } from "../src/lib/formato.js";
 import {
   armarMensaje,
+  AVISO_BENEFICIO_CORTO,
+  contadorBeneficioCorto,
   LARGO_BENEFICIO_CORTO,
+  LARGO_BENEFICIO_CORTO_ANTERIOR,
+  lemaBeneficioCorto,
   lineaTarjeta,
   listaPedido,
   mensajeCarrito,
@@ -166,17 +170,27 @@ test("lineaTarjeta: beneficio corto cortado por el tope de Inventario no termina
     beneficioCorto: "Delicado con tú piel dando luminosidad, suavidad con un delicado aroma a vainill",
     aroma: "Canela",
   };
-  assert.equal(LARGO_BENEFICIO_CORTO, 80);
+  assert.equal(LARGO_BENEFICIO_CORTO_ANTERIOR, 80);
+  assert.equal(p.beneficioCorto.length, LARGO_BENEFICIO_CORTO_ANTERIOR);
   assert.doesNotMatch(lineaTarjeta(p), /vainill/);
   assert.match(lineaTarjeta(p), /aroma a…$/);
 });
 
 test("lineaTarjeta: sin beneficio corto, el primer beneficio del catálogo", () => {
   assert.equal(
-    lineaTarjeta({ beneficioCorto: "", beneficiosNombres: ["Hidratante", "Exfoliante"], beneficios: ["Viejo"] }),
+    lineaTarjeta({
+      beneficioCorto: "",
+      beneficiosNombres: ["Hidratante", "Exfoliante"],
+      beneficios: ["Viejo"],
+      aroma: "Rosas",
+      aromaNombre: "Rosas",
+    }),
     "Hidratante",
   );
-  assert.equal(lineaTarjeta({ beneficioCorto: "  ", beneficios: ["Piel sensible", "Piel grasa"] }), "Piel sensible");
+  assert.equal(
+    lineaTarjeta({ beneficioCorto: "  ", beneficios: ["Piel sensible", "Piel grasa"], aroma: "Lavanda" }),
+    "Piel sensible",
+  );
 });
 
 test("lineaTarjeta: nunca muestra el aroma (Cúrcuma sin beneficios queda vacía)", () => {
@@ -187,4 +201,66 @@ test("lineaTarjeta: nunca muestra el aroma (Cúrcuma sin beneficios queda vacía
 test("lineaTarjeta: producto nulo o sin campos da cadena vacía", () => {
   assert.equal(lineaTarjeta(null), "");
   assert.equal(lineaTarjeta({}), "");
+});
+
+/* ---------- tope del beneficio corto (90) y textos viejos cortados en 80 ---------- */
+
+test("LARGO_BENEFICIO_CORTO: el tope de Inventario es 90 y el aviso empieza pasado 70", () => {
+  assert.equal(LARGO_BENEFICIO_CORTO, 90);
+  assert.equal(AVISO_BENEFICIO_CORTO, 70);
+});
+
+test("lemaBeneficioCorto: texto en el tope nuevo (90) sin puntuación final pierde la palabra cortada", () => {
+  const cortado = `${"Suave ".repeat(14)}piel a`;
+  assert.equal(cortado.length, 90);
+  assert.equal(lemaBeneficioCorto(cortado), `${"Suave ".repeat(14)}piel…`);
+});
+
+test("lemaBeneficioCorto: texto viejo cortado en 80 sigue detectándose con el tope en 90", () => {
+  const viejo = "Delicado con tú piel dando luminosidad, suavidad con un delicado aroma a vainill";
+  assert.equal(viejo.length, 80);
+  assert.equal(lemaBeneficioCorto(viejo), "Delicado con tú piel dando luminosidad, suavidad con un delicado aroma a…");
+});
+
+test("lemaBeneficioCorto: texto de 80 que cierra con punto está completo", () => {
+  const completo = `${"a ".repeat(39)}b.`;
+  assert.equal(completo.length, 80);
+  assert.equal(lemaBeneficioCorto(completo), completo);
+});
+
+test("lemaBeneficioCorto: entre 81 y 89 sin puntuación queda entero (no llegó a ningún tope)", () => {
+  const medio = `${"Suave ".repeat(14)}hidra`;
+  assert.equal(medio.length, 89);
+  assert.equal(lemaBeneficioCorto(medio), medio);
+  const ochentaYUno = `${"a ".repeat(40)}b`;
+  assert.equal(ochentaYUno.length, 81);
+  assert.equal(lemaBeneficioCorto(ochentaYUno), ochentaYUno);
+});
+
+test("lemaBeneficioCorto: corto, vacío o nulo", () => {
+  assert.equal(lemaBeneficioCorto("  Exfoliante suave "), "Exfoliante suave");
+  assert.equal(lemaBeneficioCorto(""), "");
+  assert.equal(lemaBeneficioCorto(null), "");
+  assert.equal(lemaBeneficioCorto(undefined), "");
+});
+
+test("lineaTarjeta: texto cortado en el tope nuevo (90) no termina a media palabra", () => {
+  const cortado = `${"Suave ".repeat(14)}piel a`;
+  assert.equal(lineaTarjeta({ beneficioCorto: cortado, beneficios: ["Piel grasa"] }), `${"Suave ".repeat(14)}piel…`);
+});
+
+test("contadorBeneficioCorto: cuenta caracteres sobre el tope, sin aviso hasta 70", () => {
+  assert.deepEqual(contadorBeneficioCorto(""), { texto: "0/90", aviso: false });
+  assert.deepEqual(contadorBeneficioCorto(null), { texto: "0/90", aviso: false });
+  assert.deepEqual(contadorBeneficioCorto(undefined), { texto: "0/90", aviso: false });
+  assert.deepEqual(contadorBeneficioCorto("x".repeat(70)), { texto: "70/90", aviso: false });
+});
+
+test("contadorBeneficioCorto: aviso desde 71 hasta el tope", () => {
+  assert.deepEqual(contadorBeneficioCorto("x".repeat(71)), { texto: "71/90", aviso: true });
+  assert.deepEqual(contadorBeneficioCorto("x".repeat(90)), { texto: "90/90", aviso: true });
+});
+
+test("contadorBeneficioCorto: cuenta lo que hay en el campo, espacios incluidos", () => {
+  assert.deepEqual(contadorBeneficioCorto("  ab  "), { texto: "6/90", aviso: false });
 });
