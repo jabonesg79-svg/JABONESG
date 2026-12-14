@@ -15,6 +15,8 @@ import {
   valoresSoloEvento,
 } from "../lib/dominio.js";
 import { crearCotizacion } from "../lib/datos.js";
+import { aromasDeDiseno, coloresDeDiseno, opcionesPaso } from "../lib/catalogos.js";
+import { useCatalogo } from "../estado/useCatalogo.js";
 import { enlaceWhatsApp, fechaLarga, money } from "../lib/formato.js";
 import { Boton, Icono, LogoImagen, Modal } from "../ui/index.jsx";
 import FotoProducto from "../ui/FotoProducto.jsx";
@@ -36,17 +38,6 @@ const ESPERA_ENVIO = 60000;
 
 /** Lo que muestra la tarjeta de un diseño: su miniatura o la primera URL. */
 const fotoTarjeta = (d) => d.miniatura || (d.fotos || []).find(esUrlFoto) || "";
-
-/** Sin repetir por nombre: la idea propia ofrece todo lo de su tipo de evento. */
-const unicos = (lista, clave) => {
-  const vistos = new Set();
-  return lista.filter((x) => {
-    const k = String(clave(x)).toLowerCase();
-    if (vistos.has(k)) return false;
-    vistos.add(k);
-    return true;
-  });
-};
 
 /** "AAAA-MM-DD" de hoy más `dias`, en hora local. */
 const diaMas = (dias) => {
@@ -83,6 +74,8 @@ export default function RecorridoEvento({ tiposEvento, disenos, contacto, config
   const [fichaDe, setFichaDe] = useState(null);
   const raiz = useRef(null);
   const primerPintado = useRef(true);
+  // Una sola fuente para colores y aromas: el catálogo (ver lib/catalogos.js).
+  const { todos: catalogo } = useCatalogo("color");
 
   // Un tipo se puede elegir si está activo y tiene al menos un diseño activo.
   const disenosDe = (id) => disenos.filter((d) => d.activo !== false && d.tipos?.includes(id));
@@ -94,17 +87,10 @@ export default function RecorridoEvento({ tiposEvento, disenos, contacto, config
   const delTipo = tipo ? disenosDe(tipo.id) : [];
   const diseno = disenoId === PROPIA ? null : delTipo.find((d) => d.id === disenoId) || null;
 
-  // Colores y aromas del diseño; con idea propia, los de todos los diseños del evento.
-  const colores = useMemo(
-    () => (disenoId === PROPIA ? unicos(delTipo.flatMap((d) => d.colores || []), (c) => c.nombre) : diseno?.colores || []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [disenoId, diseno, tipoId, disenos],
-  );
-  const aromas = useMemo(
-    () => (disenoId === PROPIA ? unicos(delTipo.flatMap((d) => d.aromas || []), (a) => a) : diseno?.aromas || []),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [disenoId, diseno, tipoId, disenos],
-  );
+  // Colores y aromas marcados en el diseño; si no marcó ninguno (o es idea
+  // propia), todos los activos del catálogo. El paso nunca queda vacío.
+  const colores = useMemo(() => opcionesPaso(coloresDeDiseno(diseno), catalogo, "color"), [diseno, catalogo]);
+  const aromas = useMemo(() => opcionesPaso(aromasDeDiseno(diseno), catalogo, "aroma"), [diseno, catalogo]);
 
   /* ---------- Precio, cantidad, fecha y anticipo ---------- */
 
@@ -211,7 +197,7 @@ export default function RecorridoEvento({ tiposEvento, disenos, contacto, config
     tipo && { paso: 1, texto: tipo.nombre },
     disenoId && { paso: 2, texto: diseno ? diseno.nombre : "Mi propia idea" },
     color && { paso: 3, texto: color.nombre, muestra: color.hex },
-    aroma && { paso: 3, texto: aroma },
+    aroma && { paso: 3, texto: aroma.nombre },
     nombrePresentacion && paso > 4 && { paso: 4, texto: nombrePresentacion.corto },
     paso > 5 && { paso: 5, texto: `${cantidadNum} u.` },
     paso > 5 && fecha && { paso: 5, texto: fechaLarga(fecha).replace(/ de \d{4}$/, "") },
@@ -228,7 +214,7 @@ export default function RecorridoEvento({ tiposEvento, disenos, contacto, config
     ["Evento", tipo?.nombre],
     ["Diseño", diseno ? diseno.nombre : `Idea propia: ${idea.trim()}`],
     ["Color", color?.nombre],
-    ["Aroma", aroma],
+    ["Aroma", aroma?.nombre],
     ["Presentación", nombrePresentacion?.texto],
     ["Etiqueta", presentacion === "empacado" ? etiqueta.trim() || "La definimos juntos" : ""],
     ["Cantidad", `${cantidadNum} unidades`],
@@ -280,7 +266,7 @@ export default function RecorridoEvento({ tiposEvento, disenos, contacto, config
       evento: tipo?.nombre || "",
       diseno: diseno ? diseno.nombre : `idea propia (${idea.trim()})`,
       color: color?.nombre || "",
-      aroma: aroma || "",
+      aroma: aroma?.nombre || "",
       presentacion: nombrePresentacion?.texto || "",
       etiqueta: presentacion === "empacado" ? etiqueta.trim() : "",
       cantidad: cantidadNum,
@@ -310,6 +296,9 @@ export default function RecorridoEvento({ tiposEvento, disenos, contacto, config
       ...valores,
       diseno: diseno ? diseno.nombre : "Idea propia",
       disenoId: diseno?.id || "",
+      // Ids del catálogo (los diseños viejos pueden no tenerlos: van vacíos).
+      colorId: color?.id || "",
+      aromaId: aroma?.id || "",
       idea: disenoId === PROPIA ? idea : "",
       presentacion: presentacion || "",
       telefono: datos.telefono,
@@ -413,6 +402,7 @@ export default function RecorridoEvento({ tiposEvento, disenos, contacto, config
 
         {paso === 3 && (
           <PasoColorAroma
+            disenoId={diseno?.ejemplo ? null : diseno?.id}
             colores={colores}
             aromas={aromas}
             color={color}
@@ -644,7 +634,10 @@ function PasoDiseno({ disenos, elegido, idea, alCambiarIdea, alAbrir, alElegirPr
 
 /* ---------- Paso 3: color y aroma ---------- */
 
-function PasoColorAroma({ colores, aromas, color, aroma, alElegirColor, alElegirAroma, propia }) {
+/** Mismo color o aroma: por id; los de diseños viejos (sin id), por nombre. */
+const igual = (a, b) => Boolean(a && b) && (a.id && b.id ? a.id === b.id : a.nombre === b.nombre);
+
+function PasoColorAroma({ disenoId, colores, aromas, color, aroma, alElegirColor, alElegirAroma, propia }) {
   return (
     <>
       <h3 className="recorrido__titulo">Color y aroma</h3>
@@ -657,10 +650,10 @@ function PasoColorAroma({ colores, aromas, color, aroma, alElegirColor, alElegir
         {colores.length ? (
           <div className="colores" role="radiogroup" aria-label="Color">
             {colores.map((c) => {
-              const activo = color?.nombre === c.nombre;
+              const activo = igual(color, c);
               return (
                 <button
-                  key={c.nombre}
+                  key={c.id || c.nombre}
                   className={`color ${activo ? "color--elegido" : ""}`}
                   role="radio"
                   aria-checked={activo}
@@ -675,7 +668,13 @@ function PasoColorAroma({ colores, aromas, color, aroma, alElegirColor, alElegir
             })}
           </div>
         ) : (
-          <p className="recorrido__ayuda">Este diseño viene en un solo color.</p>
+          <p className="recorrido__ayuda">El color lo acordamos contigo.</p>
+        )}
+        {color?.foto && disenoId && (
+          <figure className="recorrido__referencia">
+            <FotoProducto productoId={disenoId} coleccion="disenos" foto={color.foto} alt={`Así se ve en ${color.nombre}`} loading="lazy" />
+            <figcaption>Así se ve en {color.nombre}</figcaption>
+          </figure>
         )}
       </section>
 
@@ -685,13 +684,13 @@ function PasoColorAroma({ colores, aromas, color, aroma, alElegirColor, alElegir
           <div className="aromas" role="radiogroup" aria-label="Aroma">
             {aromas.map((a) => (
               <button
-                key={a}
-                className={`chip aroma ${aroma === a ? "activo" : ""}`}
+                key={a.id || a.nombre}
+                className={`chip aroma ${igual(aroma, a) ? "activo" : ""}`}
                 role="radio"
-                aria-checked={aroma === a}
+                aria-checked={igual(aroma, a)}
                 onClick={() => alElegirAroma(a)}
               >
-                {a}
+                {a.nombre}
               </button>
             ))}
           </div>
@@ -766,11 +765,11 @@ function FichaDiseno({ diseno: d, elegido, alElegir, alCerrar }) {
             </dl>
           )}
 
-          {d.colores?.length > 0 && (
+          {coloresDeDiseno(d).length > 0 && (
             <section className="ficha__bloque">
               <h3 className="etiqueta">Colores</h3>
               <ul className="ficha__colores">
-                {d.colores.map((c) => (
+                {coloresDeDiseno(d).map((c) => (
                   <li key={c.nombre}>
                     <span className="recorrido__muestra" style={{ background: c.hex }} />
                     {c.nombre}
@@ -780,10 +779,10 @@ function FichaDiseno({ diseno: d, elegido, alElegir, alCerrar }) {
             </section>
           )}
 
-          {d.aromas?.length > 0 && (
+          {aromasDeDiseno(d).length > 0 && (
             <section className="ficha__bloque">
               <h3 className="etiqueta">Aromas</h3>
-              <p>{d.aromas.join(" · ")}</p>
+              <p>{aromasDeDiseno(d).map((a) => a.nombre).join(" · ")}</p>
             </section>
           )}
 

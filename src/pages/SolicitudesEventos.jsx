@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useDatos } from "../estado/contextos.js";
+import { useCatalogo } from "../estado/useCatalogo.js";
 import { pedidoDesdeCotizacion, PRESENTACIONES_EVENTO } from "../lib/dominio.js";
 import { enlaceWhatsApp, fechaCorta, fechaLarga, money, num } from "../lib/formato.js";
 import { Boton, Icono, Insignia, Modal, Tarjeta, Vacio } from "../ui/index.jsx";
@@ -28,6 +29,7 @@ const mensajeRespuesta = (c) =>
 
 export default function SolicitudesEventos({ alConvertir }) {
   const { cotizaciones = [], convertirCotizacion, actualizarCotizacion } = useDatos();
+  const { todos: catalogo } = useCatalogo("aroma");
   const avisar = useAviso();
   const [filtro, setFiltro] = useState("nueva");
   const [ocupada, setOcupada] = useState(null);
@@ -42,7 +44,8 @@ export default function SolicitudesEventos({ alConvertir }) {
   const convertir = async (c) => {
     setOcupada(c.id);
     try {
-      const pedido = await convertirCotizacion(pedidoDesdeCotizacion(c), c.id);
+      // Ids que mandó la tienda; las solicitudes viejas se enlazan por nombre.
+      const pedido = await convertirCotizacion(pedidoDesdeCotizacion(c, catalogo), c.id);
       avisar(`Pedido de ${c.nombre} creado en «Cotizado»`, "exito");
       alConvertir?.(pedido);
     } catch (err) {

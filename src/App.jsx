@@ -12,6 +12,7 @@ import Comprobantes from "./pages/Comprobantes.jsx";
 import PedidosWeb from "./pages/PedidosWeb.jsx";
 import Contacto from "./pages/Contacto.jsx";
 import Eventos from "./pages/Eventos.jsx";
+import Catalogos from "./pages/Catalogos.jsx";
 
 function Privado({ children }) {
   const { usuario, cargando } = useSesion();
@@ -53,6 +54,7 @@ export default function App() {
         <Route path="facturas" element={<Navigate to="/panel/comprobantes" replace />} />
         <Route path="contacto" element={<Contacto />} />
         <Route path="eventos" element={<Eventos />} />
+        <Route path="catalogos" element={<Catalogos />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

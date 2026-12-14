@@ -2,7 +2,6 @@ import { useRef, useState } from "react";
 import { useDatos } from "../estado/contextos.js";
 import { borrarFotos, guardarFoto, leerFoto, nuevoIdDiseno } from "../lib/datos.js";
 import {
-  AROMAS,
   CONFIG_EVENTOS_POR_DEFECTO,
   DISENO_VACIO,
   ESTADOS_TIPO_EVENTO,
@@ -12,6 +11,7 @@ import {
   TIPO_EVENTO_VACIO,
   desdeDiseno,
   esUrlFoto,
+  fotosDisenoABorrar,
   textoAnticipo,
 } from "../lib/dominio.js";
 import { money } from "../lib/formato.js";
@@ -19,6 +19,10 @@ import { PESO_MAXIMO_FOTO, prepararFoto, validarImagen } from "../lib/imagenes.j
 import { Area, Boton, Campo, Icono, Insignia, Modal, Tarjeta, Vacio } from "../ui/index.jsx";
 import { useAviso } from "../ui/contextoAvisos.js";
 import EditorFotos from "./EditorFotos.jsx";
+import FotoProducto from "../ui/FotoProducto.jsx";
+import { SelectCatalogo } from "./SelectCatalogo.jsx";
+import { catalogoActual, useCatalogo } from "../estado/useCatalogo.js";
+import { aromasDeDiseno, buscarPorSlug, coloresDeDiseno, HEX_POR_DEFECTO, slugCatalogo } from "../lib/catalogos.js";
 
 /* Tipos de evento, diseños y condiciones de pago: lo que arma el recorrido de
    cotización de la tienda. */
@@ -389,15 +393,16 @@ const fotoDelFormulario = (entrada) => ({
   ...(esUrlFoto(entrada) ? { tipo: "url", url: entrada } : { tipo: "guardada", id: entrada }),
 });
 
-const idsDeFotos = (d) => (d?.fotos || []).filter((f) => !esUrlFoto(f));
 
-/** Lo que le falta a un diseño para verse completo en la tienda. */
+/** ¿Es el mismo color o aroma? Por id; los viejos sin id, por slug. */
+const mismo = (a, b) => (a.id && b.id ? a.id === b.id : slugCatalogo(a.nombre) === slugCatalogo(b.nombre));
+
+/** Lo que le falta a un diseño para verse completo en la tienda. Colores y
+    aromas no: sin marcar, la tienda ofrece todos los activos del catálogo. */
 const faltaDiseno = (d, fotos) =>
   [
     !d.tipos?.length && "tipo de evento",
     !fotos.length && "foto",
-    !d.colores?.some((c) => String(c.nombre).trim()) && "colores",
-    !d.aromas?.length && "aromas",
     !PRESENTACIONES_EVENTO.some((p) => (d.precios?.[p.id] || []).some((t) => Number(t.precio) > 0)) && "precios",
   ].filter(Boolean);
 
@@ -409,7 +414,8 @@ export function DisenosEvento() {
   const [fotos, setFotos] = useState([]);
   const [guardando, setGuardando] = useState(false);
   const [aBorrar, setABorrar] = useState(null);
-  const [aromaNuevo, setAromaNuevo] = useState("");
+  const { activos: coloresCatalogo, todos: catalogo } = useCatalogo("color");
+  const { activos: aromasCatalogo } = useCatalogo("aroma");
 
   const nombreTipo = (id) => tiposEvento.find((t) => t.id === id)?.nombre;
   const original = editandoId ? disenos.find((d) => d.id === editandoId) : null;
@@ -432,8 +438,8 @@ export function DisenosEvento() {
         solo: (d.precios?.solo || []).map((t) => ({ desde: String(t.desde), precio: String(t.precio) })),
         empacado: (d.precios?.empacado || []).map((t) => ({ desde: String(t.desde), precio: String(t.precio) })),
       },
-      colores: (d.colores || []).map((c) => ({ ...c })),
-      aromas: [...(d.aromas || [])],
+      colores: coloresDeDiseno(d),
+      aromas: aromasDeDiseno(d),
       tipos: [...(d.tipos || [])],
     });
     setFotos((d.fotos || []).map(fotoDelFormulario));
@@ -445,14 +451,49 @@ export function DisenosEvento() {
       [clave]: f[clave].includes(valor) ? f[clave].filter((x) => x !== valor) : [...f[clave], valor],
     }));
 
-  const agregarAroma = () => {
-    const a = aromaNuevo.trim();
-    if (a && !form.aromas.includes(a)) setForm((f) => ({ ...f, aromas: [...f.aromas, a] }));
-    setAromaNuevo("");
+  /** Marca o desmarca un color o aroma del catálogo en el diseño. */
+  const alternarDeCatalogo = (clave, item) =>
+    setForm((f) => {
+      const elegido = { id: item.id, nombre: item.nombre };
+      if (f[clave].some((x) => mismo(x, elegido))) return { ...f, [clave]: f[clave].filter((x) => !mismo(x, elegido)) };
+      const nuevo = clave === "colores" ? { ...elegido, hex: item.extra?.hex || HEX_POR_DEFECTO } : elegido;
+      return { ...f, [clave]: [...f[clave], nuevo] };
+    });
+
+  const quitarDe = (clave, x) => setForm((f) => ({ ...f, [clave]: f[clave].filter((y) => !mismo(y, x)) }));
+
+  /** Foto de referencia de un color: se comprime ya y se sube al guardar. */
+  const fotoDeColor = async (i, archivo) => {
+    if (!archivo) return;
+    const problema = validarImagen(archivo, PESO_MAXIMO_FOTO);
+    if (problema) return avisar(problema, "peligro");
+    try {
+      const r = await prepararFoto(archivo);
+      const nueva = {
+        tipo: "nueva",
+        grande: r.grande.dataUrl,
+        miniatura: r.miniatura.dataUrl,
+        ancho: r.grande.ancho,
+        alto: r.grande.alto,
+        pesoOriginal: r.pesoOriginal,
+      };
+      setForm((f) => ({ ...f, colores: f.colores.map((c, j) => (j === i ? { ...c, fotoNueva: nueva } : c)) }));
+    } catch (err) {
+      avisar(`No se pudo usar la foto: ${err.message}`, "peligro");
+    }
   };
 
-  const cambiarColor = (i, clave) => (e) =>
-    setForm((f) => ({ ...f, colores: f.colores.map((c, j) => (j === i ? { ...c, [clave]: e.target.value } : c)) }));
+  const quitarFotoColor = (i) =>
+    setForm((f) => ({
+      ...f,
+      colores: f.colores.map((c, j) => {
+        if (j !== i) return c;
+        const sinFoto = { ...c };
+        delete sinFoto.foto;
+        delete sinFoto.fotoNueva;
+        return sinFoto;
+      }),
+    }));
 
   const guardar = async () => {
     if (!form.nombre.trim()) return avisar("El diseño necesita un nombre", "peligro");
@@ -480,12 +521,25 @@ export function DisenosEvento() {
             ? (await leerFoto(id, principal.id, "disenos")).miniatura
             : principal.url;
 
+      // Fotos de referencia de los colores, una por color.
+      const colores = [];
+      for (const c of form.colores) {
+        const { fotoNueva, ...color } = c;
+        if (fotoNueva) {
+          const fotoId = await guardarFoto(id, fotoNueva, "disenos");
+          subidas.push(fotoId);
+          color.foto = fotoId;
+        }
+        // Un color o aroma viejo sin id se enlaza por nombre con el catálogo.
+        colores.push({ ...color, id: color.id || buscarPorSlug(catalogo, "color", color.nombre)?.id || "" });
+      }
+      const aromas = form.aromas.map((a) => ({ ...a, id: a.id || buscarPorSlug(catalogo, "aroma", a.nombre)?.id || "" }));
+
       await guardarDiseno(
-        { ...form, fotos: entradas, miniatura, orden: editandoId ? form.orden : disenos.length },
+        { ...form, colores, aromas, fotos: entradas, miniatura, orden: editandoId ? form.orden : disenos.length },
         id,
       );
-      const quedan = new Set(entradas);
-      await borrarFotos(id, idsDeFotos(original).filter((f) => !quedan.has(f)), "disenos");
+      await borrarFotos(id, fotosDisenoABorrar(original, [...entradas, ...colores.map((c) => c.foto)]), "disenos");
       avisar(editandoId ? "Diseño actualizado" : "Diseño creado", "exito");
       setForm(null);
       setEditandoId(null);
@@ -500,7 +554,7 @@ export function DisenosEvento() {
   const borrar = async () => {
     try {
       await eliminarDiseno(aBorrar.id);
-      await borrarFotos(aBorrar.id, idsDeFotos(aBorrar), "disenos");
+      await borrarFotos(aBorrar.id, fotosDisenoABorrar(aBorrar, []), "disenos");
       avisar("Diseño eliminado", "exito");
     } catch (err) {
       avisar(`No se pudo eliminar: ${err.message}`, "peligro");
@@ -514,8 +568,10 @@ export function DisenosEvento() {
       .then(() => avisar(d.activo === false ? `${d.nombre} activo en la tienda` : `${d.nombre} desactivado`, "exito"))
       .catch((err) => avisar(`No se pudo cambiar: ${err.message}`, "peligro"));
 
-  // Aromas que se ofrecen: los habituales más los propios que ya tenga.
-  const aromasOpciones = form ? [...new Set([...AROMAS.filter((a) => a !== "Sin aroma"), ...form.aromas])] : [];
+  // Lo marcado que ya no está activo en el catálogo (o viejo sin enlace):
+  // se ve marcado y se puede quitar, pero no se ofrece a otros diseños.
+  const coloresFuera = form ? form.colores.filter((c) => !coloresCatalogo.some((i) => mismo(c, i))) : [];
+  const aromasFuera = form ? form.aromas.filter((a) => !aromasCatalogo.some((i) => mismo(a, i))) : [];
 
   return (
     <>
@@ -689,76 +745,128 @@ export function DisenosEvento() {
             <h3 className="formulario__bloque">Colores y aromas</h3>
             <div className="formulario__ancho campo">
               <span className="campo__etiqueta">Colores disponibles</span>
-              {form.colores.map((c, i) => (
-                <div key={i} className="color-fila">
-                  <input
-                    type="color"
-                    className="color-fila__muestra"
-                    value={c.hex || "#ffffff"}
-                    onChange={cambiarColor(i, "hex")}
-                    aria-label={`Color ${c.nombre || i + 1}`}
-                  />
-                  <input
-                    className="campo__control"
-                    placeholder="Ej.: Azul cielo"
-                    maxLength={30}
-                    value={c.nombre}
-                    onChange={cambiarColor(i, "nombre")}
-                    aria-label="Nombre del color"
-                  />
+              <div className="chips chips-diseno" style={{ margin: 0 }} role="group" aria-label="Colores disponibles">
+                {coloresCatalogo.map((c) => {
+                  const marcado = form.colores.some((x) => mismo(x, c));
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      className={`chip ${marcado ? "activo" : ""}`}
+                      aria-pressed={marcado}
+                      onClick={() => alternarDeCatalogo("colores", c)}
+                    >
+                      <span className="muestra" style={{ background: c.extra?.hex || HEX_POR_DEFECTO }} aria-hidden="true" />
+                      {c.nombre}
+                    </button>
+                  );
+                })}
+                {coloresFuera.map((c) => (
                   <button
+                    key={`fuera-${c.id || c.nombre}`}
                     type="button"
-                    onClick={() => setForm((f) => ({ ...f, colores: f.colores.filter((_, j) => j !== i) }))}
-                    aria-label="Quitar color"
+                    className="chip activo"
+                    aria-pressed="true"
+                    title="Ya no está activo en el catálogo: tócalo para quitarlo"
+                    onClick={() => quitarDe("colores", c)}
                   >
-                    <Icono nombre="basura" tam={14} />
-                  </button>
-                </div>
-              ))}
-              <Boton
-                type="button"
-                variante="contorno"
-                tamano="pequeno"
-                icono="mas"
-                style={{ alignSelf: "flex-start" }}
-                onClick={() => setForm((f) => ({ ...f, colores: [...f.colores, { nombre: "", hex: "#f2eae1" }] }))}
-              >
-                Agregar color
-              </Boton>
-            </div>
-            <div className="formulario__ancho campo">
-              <span className="campo__etiqueta">Aromas disponibles</span>
-              <div className="chips" style={{ margin: 0 }}>
-                {aromasOpciones.map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    className={`chip ${form.aromas.includes(a) ? "activo" : ""}`}
-                    aria-pressed={form.aromas.includes(a)}
-                    onClick={() => alternar("aromas", a)}
-                  >
-                    {a}
+                    <span className="muestra" style={{ background: c.hex }} aria-hidden="true" />
+                    {c.nombre} ×
                   </button>
                 ))}
               </div>
-              <div className="abonos__nuevo">
-                <input
-                  className="campo__control"
-                  placeholder="Otro aroma. Ej.: Vainilla"
-                  maxLength={30}
-                  value={aromaNuevo}
-                  onChange={(e) => setAromaNuevo(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      agregarAroma();
-                    }
-                  }}
-                />
-                <Boton type="button" variante="contorno" tamano="pequeno" icono="mas" onClick={agregarAroma}>
-                  Agregar
-                </Boton>
+              <SelectCatalogo
+                tipo="color"
+                crear
+                value=""
+                nombre=""
+                placeholder="¿Otro color? Escríbelo para buscarlo o crearlo"
+                onChange={(colorId) => {
+                  // catalogoActual: recién creado todavía no está en `catalogo`.
+                  const item = catalogoActual().find((x) => x.id === colorId);
+                  if (item && !form.colores.some((x) => mismo(x, item))) alternarDeCatalogo("colores", item);
+                }}
+                pista="Sin colores marcados, la tienda ofrece todos los colores activos del catálogo."
+              />
+              {form.colores.length > 0 && (
+                <ul className="colores-diseno" aria-label="Foto de referencia por color">
+                  {form.colores.map((c, i) => (
+                    <li key={c.id || c.nombre} className="color-elegido">
+                      <span className="muestra" style={{ background: c.hex }} aria-hidden="true" />
+                      <span>{c.nombre}</span>
+                      <span className="color-elegido__foto">
+                        {c.fotoNueva ? (
+                          <img src={c.fotoNueva.miniatura} alt={`Referencia ${c.nombre}`} />
+                        ) : c.foto ? (
+                          <FotoProducto productoId={editandoId} coleccion="disenos" foto={c.foto} version="miniatura" alt={`Referencia ${c.nombre}`} />
+                        ) : null}
+                        <label className="boton boton--fantasma boton--pequeno">
+                          <Icono nombre="imagen" tam={15} />
+                          {c.foto || c.fotoNueva ? "Cambiar foto" : "Foto de referencia"}
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            className="sr-solo"
+                            onChange={(e) => {
+                              const archivo = e.target.files?.[0];
+                              e.target.value = "";
+                              fotoDeColor(i, archivo);
+                            }}
+                          />
+                        </label>
+                        {(c.foto || c.fotoNueva) && (
+                          <button type="button" onClick={() => quitarFotoColor(i)} aria-label={`Quitar foto de ${c.nombre}`}>
+                            <Icono nombre="basura" tam={14} />
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            <div className="formulario__ancho campo">
+              <span className="campo__etiqueta">Aromas disponibles</span>
+              <div className="chips" style={{ margin: 0 }} role="group" aria-label="Aromas disponibles">
+                {aromasCatalogo.map((a) => {
+                  const marcado = form.aromas.some((x) => mismo(x, a));
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      className={`chip ${marcado ? "activo" : ""}`}
+                      aria-pressed={marcado}
+                      onClick={() => alternarDeCatalogo("aromas", a)}
+                    >
+                      {a.nombre}
+                    </button>
+                  );
+                })}
+                {aromasFuera.map((a) => (
+                  <button
+                    key={`fuera-${a.id || a.nombre}`}
+                    type="button"
+                    className="chip activo"
+                    aria-pressed="true"
+                    title="Ya no está activo en el catálogo: tócalo para quitarlo"
+                    onClick={() => quitarDe("aromas", a)}
+                  >
+                    {a.nombre} ×
+                  </button>
+                ))}
               </div>
+              <SelectCatalogo
+                tipo="aroma"
+                crear
+                value=""
+                nombre=""
+                placeholder="¿Otro aroma? Escríbelo para buscarlo o crearlo"
+                onChange={(aromaId) => {
+                  const item = catalogoActual().find((x) => x.id === aromaId);
+                  if (item && !form.aromas.some((x) => mismo(x, item))) alternarDeCatalogo("aromas", item);
+                }}
+                pista="Sin aromas marcados, la tienda ofrece todos los aromas activos del catálogo."
+              />
             </div>
 
             <h3 className="formulario__bloque">Precios por cantidad</h3>

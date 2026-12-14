@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useDatos } from "../estado/contextos.js";
 import { leerProductosPorId, siguienteNumeroFactura } from "../lib/datos.js";
 import { FORMAS_PAGO, miniaturaDe, montoDescuento } from "../lib/dominio.js";
+import { opcionesVenta } from "../lib/catalogos.js";
 import { hoyISO, money, num } from "../lib/formato.js";
 import {
   Boton,
@@ -85,8 +86,7 @@ export default function Ventas() {
           id: p.id,
           codigo: p.codigo,
           nombre: p.nombre,
-          linea: p.linea,
-          aroma: p.aroma,
+          ...opcionesVenta(p),
           stock,
           costoProduccion: Number(p.costoProduccion) || 0,
           precioVenta: precio,
@@ -122,8 +122,7 @@ export default function Ventas() {
               id: producto.id,
               codigo: producto.codigo,
               nombre: producto.nombre,
-              linea: producto.linea,
-              aroma: producto.aroma,
+              ...opcionesVenta(producto),
               stock: Number(producto.stock) || 0,
               costoProduccion: Number(producto.costoProduccion) || 0,
               precioVenta: Number(producto.precioVenta) || 0,

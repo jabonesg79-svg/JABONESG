@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { useDatos } from "../estado/contextos.js";
 import {
-  AROMAS,
   ESTADOS_EVENTO,
   ESTADOS_EVENTO_ACTIVOS,
   METODOS_PAGO,
@@ -19,6 +18,9 @@ import { diaISO, enlaceWhatsApp, fechaCorta, money, num } from "../lib/formato.j
 import { Area, Boton, Campo, Icono, Insignia, Modal, Selector, Tarjeta, Vacio } from "../ui/index.jsx";
 import { useAviso } from "../ui/contextoAvisos.js";
 import { CondicionesEventos, DisenosEvento, TiposEvento } from "./EventosCatalogo.jsx";
+import { ChipsCatalogo, SelectCatalogo } from "./SelectCatalogo.jsx";
+import { useCatalogo } from "../estado/useCatalogo.js";
+import { coloresGuardados, nombreGuardado, pedidoEventoADocumento } from "../lib/catalogos.js";
 import SolicitudesEventos from "./SolicitudesEventos.jsx";
 import "./panel.css";
 
@@ -113,6 +115,7 @@ export default function Eventos() {
 
 function PedidosEventos() {
   const { pedidosEventos, configEventos, guardarPedidoEvento, eliminarPedidoEvento } = useDatos();
+  const { todos: catalogo } = useCatalogo("aroma");
   const avisar = useAviso();
 
   const [filtro, setFiltro] = useState("activos");
@@ -138,6 +141,11 @@ function PedidosEventos() {
     .reduce((s, p) => s + saldoPedido(p), 0);
 
   const campo = (clave) => (e) => setForm((f) => ({ ...f, [clave]: e.target.value }));
+  // Aroma (uno) y colores (varios) del catálogo: ids y nombres del momento,
+  // más el texto de antes.
+  const elegirAroma = (id, nombre) => setForm((f) => ({ ...f, aromaId: id, aromaNombre: nombre, aroma: nombre }));
+  const elegirColores = (ids, nombres) =>
+    setForm((f) => ({ ...f, colorIds: ids, colorNombres: nombres, colores: nombres.join(", ") }));
 
   const abrirNuevo = () => {
     setEditandoId(null);
@@ -204,7 +212,9 @@ function PedidosEventos() {
     }
     setGuardando(true);
     try {
-      await guardarPedidoEvento(form, editandoId);
+      // Un pedido viejo (o de la tienda) sin id se enlaza por nombre; el nombre
+      // guardado no cambia.
+      await guardarPedidoEvento({ ...form, ...pedidoEventoADocumento(form, catalogo) }, editandoId);
       const anterior = pedidosEventos.find((p) => p.id === editandoId)?.estado;
       const ant = estadoAnticipo(form);
       if (form.estado === "En producción" && anterior !== "En producción" && ant.requerido > 0 && !ant.cubierto) {
@@ -395,11 +405,15 @@ function PedidosEventos() {
               value={form.cantidad}
               onChange={campo("cantidad")}
             />
-            <Selector
+            <SelectCatalogo
+              tipo="aroma"
               etiqueta="Aroma"
-              opciones={["", ...AROMAS].map((a) => ({ id: a, etiqueta: a || "Sin definir" }))}
-              value={form.aroma}
-              onChange={campo("aroma")}
+              crear
+              vacio="Sin definir"
+              value={form.aromaId}
+              nombre={nombreGuardado(form, "aroma")}
+              onChange={elegirAroma}
+              placeholder="Ej.: Lavanda"
             />
             <Campo etiqueta="Tamaño" placeholder="Ej.: Mini 30 g" value={form.tamano} onChange={campo("tamano")} />
             <Campo
@@ -420,7 +434,14 @@ function PedidosEventos() {
               value={form.textoEtiqueta}
               onChange={campo("textoEtiqueta")}
             />
-            <Campo etiqueta="Colores" placeholder="Ej.: Blanco y dorado" value={form.colores} onChange={campo("colores")} />
+            <ChipsCatalogo
+              tipo="color"
+              etiqueta="Colores"
+              crear
+              ids={form.colorIds}
+              nombres={coloresGuardados(form)}
+              onChange={elegirColores}
+            />
 
             <h3 className="formulario__bloque">Precio y pagos</h3>
             <Campo

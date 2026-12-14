@@ -8,9 +8,11 @@ import {
   increment,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from "firebase/firestore";
 import { db } from "./firebase.js";
@@ -25,6 +27,7 @@ import {
   PORTADA_POR_DEFECTO,
 } from "./dominio.js";
 import { PESO_MAXIMO_GUARDADO } from "./imagenes.js";
+import { aromasDeDiseno, coloresDeDiseno, decidirCreacion, idCatalogo, opcionesVenta } from "./catalogos.js";
 
 const conId = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 
@@ -174,8 +177,8 @@ export async function registrarVenta({ carrito, formaPago, cliente, numeroFactur
       productoId: item.id,
       codigo: item.codigo,
       nombre: item.nombre,
-      linea: item.linea || "",
-      aroma: item.aroma || "",
+      // Línea y aroma como estaban guardados en el jabón: id y nombre.
+      ...opcionesVenta(item),
       cantidad: Number(item.cantidad) || 0,
       precioVenta: Number(item.precioFinal ?? item.precioVenta) || 0,
       costoProduccion: Number(item.costoProduccion) || 0,
@@ -579,6 +582,17 @@ export async function leerDisenos() {
 /** Id reservado: las fotos de un diseño nuevo se suben antes que el diseño. */
 export const nuevoIdDiseno = () => doc(collection(db, "disenos")).id;
 
+/** Sin repetir el mismo color o aroma (por id o, si es viejo, por nombre). */
+const unicosPorNombre = (lista) => {
+  const vistos = new Set();
+  return lista.filter((x) => {
+    const k = x.id || x.nombre.toLowerCase();
+    if (vistos.has(k)) return false;
+    vistos.add(k);
+    return true;
+  });
+};
+
 const numeroOVacio = (v) => (String(v ?? "").trim() === "" ? null : Math.max(0, Math.floor(Number(v) || 0)));
 
 export async function guardarDiseno(datos, id) {
@@ -586,10 +600,10 @@ export async function guardarDiseno(datos, id) {
     nombre: String(datos.nombre || "").trim(),
     descripcion: String(datos.descripcion || "").trim(),
     tipos: [...new Set(datos.tipos || [])],
-    colores: (datos.colores || [])
-      .map((c) => ({ nombre: String(c.nombre || "").trim(), hex: /^#[0-9a-f]{6}$/i.test(c.hex) ? c.hex : "#ffffff" }))
-      .filter((c) => c.nombre),
-    aromas: [...new Set((datos.aromas || []).map((a) => String(a).trim()).filter(Boolean))],
+    // Colores [{ id, nombre, hex, foto? }] y aromas [{ id, nombre }] del
+    // catálogo, con el nombre del momento (ver lib/catalogos.js).
+    colores: unicosPorNombre(coloresDeDiseno(datos)),
+    aromas: unicosPorNombre(aromasDeDiseno(datos)),
     precios: { solo: limpiarTramos(datos.precios?.solo), empacado: limpiarTramos(datos.precios?.empacado) },
     // Vacío = usa el general.
     minimo: numeroOVacio(datos.minimo),
@@ -695,7 +709,9 @@ export async function crearCotizacion(c) {
     disenoId: recortar(c.disenoId, 40),
     idea: recortar(c.idea, L.idea),
     color: recortar(c.color, L.color),
+    colorId: recortar(c.colorId, L.colorId),
     aroma: recortar(c.aroma, L.aroma),
+    aromaId: recortar(c.aromaId, L.aromaId),
     presentacion: recortar(c.presentacion, L.presentacion),
     etiqueta: recortar(c.etiqueta, L.etiqueta),
     cantidad: Math.min(MAX_CANTIDAD_EVENTO, Math.max(1, entero(c.cantidad))),
@@ -741,3 +757,93 @@ export async function convertirCotizacion(pedido, cotizacionId) {
   await lote.commit();
   return { id: ref.id, ...payload };
 }
+
+/* ---------- Catálogos ----------
+   Aromas, colores, presentaciones, líneas, tipos de piel y beneficios: un
+   documento por elemento (ver lib/catalogos.js). Lectura pública (la tienda
+   arma filtros y el recorrido de eventos con ellos); solo el admin escribe.
+   Nunca se borra un elemento: se desactiva. Se lee la colección entera una
+   vez y se filtra por tipo en el navegador.
+
+   Para no duplicar entre dos equipos (cada uno con su lista en memoria), crear
+   pregunta al servidor: busca el slug y escribe en un id fijo
+   `${tipo}__${slug}` dentro de una transacción. */
+
+export async function leerCatalogos() {
+  return conId(await getDocs(collection(db, "catalogos")));
+}
+
+/** El elemento de ese tipo con ese slug en el servidor, o null. Dos
+    igualdades no necesitan índice compuesto. */
+async function buscarSlugEnServidor(tipo, slug) {
+  const snap = await getDocs(query(collection(db, "catalogos"), where("tipo", "==", tipo), where("slug", "==", slug)));
+  return snap.empty ? null : { id: snap.docs[0].id, ...snap.docs[0].data() };
+}
+
+/**
+ * Crea un elemento sin duplicar. Devuelve { accion, item }:
+ *   "crear"      se creó (activo).
+ *   "reactivar"  ya existía inactivo: se activó.
+ *   "duplicado"  ya existía activo: no se tocó nada.
+ */
+export async function crearItemCatalogo(datos) {
+  const porSlug = await buscarSlugEnServidor(datos.tipo, datos.slug);
+  const refFijo = doc(db, "catalogos", idCatalogo(datos.tipo, datos.slug));
+  return runTransaction(db, async (tx) => {
+    const fijo = await tx.get(refFijo);
+    const decision = decidirCreacion({
+      tipo: datos.tipo,
+      slug: datos.slug,
+      porSlug,
+      enIdFijo: fijo.exists() ? { id: fijo.id, ...fijo.data() } : null,
+    });
+    if (decision.accion === "crear") {
+      const ref = decision.id ? refFijo : doc(collection(db, "catalogos"));
+      tx.set(ref, { ...datos, creado: serverTimestamp() });
+      return { accion: "crear", item: { id: ref.id, ...datos, creado: hoyISO() } };
+    }
+    const actual = porSlug && porSlug.id === decision.id ? porSlug : { id: fijo.id, ...fijo.data() };
+    if (decision.accion === "reactivar") {
+      tx.update(doc(db, "catalogos", decision.id), { activo: true });
+      return { accion: "reactivar", item: { ...actual, activo: true } };
+    }
+    return { accion: "duplicado", item: actual };
+  });
+}
+
+/** Cambia un elemento. Si cambia el nombre, revisa en el servidor que el
+    slug nuevo no lo tenga otro elemento del mismo tipo. */
+export async function actualizarItemCatalogo(id, cambios, tipo) {
+  if (cambios.slug && tipo) {
+    const otro = await buscarSlugEnServidor(tipo, cambios.slug);
+    if (otro && otro.id !== id) throw new Error(`Ya existe «${otro.nombre}».`);
+  }
+  await updateDoc(doc(db, "catalogos", id), cambios);
+  return cambios;
+}
+
+/** Inserta lo confirmado en la importación, cada uno en su id fijo. En una
+    transacción (de a 400): lo que otro equipo ya creó mientras tanto se salta,
+    nunca se pisa. Devuelve solo lo creado. */
+export async function crearItemsCatalogo(lista) {
+  const creados = [];
+  for (let i = 0; i < lista.length; i += 400) {
+    const parte = lista.slice(i, i + 400).map((datos) => ({
+      datos,
+      ref: doc(db, "catalogos", idCatalogo(datos.tipo, datos.slug)),
+    }));
+    const nuevos = await runTransaction(db, async (tx) => {
+      const snaps = await Promise.all(parte.map((x) => tx.get(x.ref)));
+      const hechos = [];
+      parte.forEach((x, j) => {
+        if (snaps[j].exists()) return;
+        tx.set(x.ref, { ...x.datos, creado: serverTimestamp() });
+        hechos.push({ id: x.ref.id, ...x.datos, creado: hoyISO() });
+      });
+      return hechos;
+    });
+    creados.push(...nuevos);
+  }
+  return creados;
+}
+

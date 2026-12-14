@@ -1,49 +1,10 @@
 import { money } from "./formato.js";
+import { pedidoEventoADocumento } from "./catalogos.js";
 
 /* Vocabulario del negocio: jabones artesanales.
-   Estas listas alimentan formularios y filtros; ampliarlas aquí las propaga a toda la app. */
-
-export const LINEAS = [
-  "Glicerina",
-  "Avena y miel",
-  "Carbón activado",
-  "Arcilla",
-  "Aceite de oliva",
-  "Exfoliante",
-  "Infantil",
-  "Obsequio",
-];
-
-export const AROMAS = [
-  "Lavanda",
-  "Citronela",
-  "Naranja dulce",
-  "Menta",
-  "Romero",
-  "Coco",
-  "Canela",
-  "Eucalipto",
-  "Rosas",
-  "Sin aroma",
-];
-
-/** Lo que filtra el catálogo: para qué sirve el jabón, no cómo se llama. */
-export const BENEFICIOS = ["Hidratante", "Exfoliante", "Piel grasa", "Piel sensible", "Aromático"];
-
-export const TIPOS_PIEL = [
-  "Todo tipo de piel",
-  "Piel seca",
-  "Piel grasa",
-  "Piel mixta",
-  "Piel sensible",
-];
-
-export const PRESENTACIONES = [
-  { id: "barra", etiqueta: "Barra" },
-  { id: "mini", etiqueta: "Mini barra" },
-  { id: "kit", etiqueta: "Kit" },
-  { id: "liquido", etiqueta: "Jabón líquido" },
-];
+   Aromas, colores, presentaciones, líneas, tipos de piel y beneficios ya no
+   viven aquí: son catálogos editables desde el panel (ver lib/catalogos.js).
+   Lo que queda en este archivo son reglas del negocio, no listas para elegir. */
 
 export const FORMAS_PAGO = ["Efectivo", "Nequi", "Daviplata", "Transferencia", "Crédito"];
 
@@ -68,9 +29,18 @@ export const PRODUCTO_VACIO = {
   codigo: "",
   nombre: "",
   descripcion: "",
-  linea: LINEAS[0],
-  aroma: AROMAS[0],
-  presentacion: "barra",
+  // Cada opción del catálogo se guarda con su id y el nombre del momento;
+  // `linea`, `aroma`, `presentacion`, `tipoPiel` y `beneficios` repiten el
+  // nombre para lo que todavía lee el texto (ventas, búsqueda, tienda).
+  lineaId: "",
+  lineaNombre: "",
+  linea: "",
+  aromaId: "",
+  aromaNombre: "",
+  aroma: "",
+  presentacionId: "",
+  presentacionNombre: "",
+  presentacion: "",
   pesoGramos: "",
   ingredientes: "",
   lote: "",
@@ -83,16 +53,17 @@ export const PRODUCTO_VACIO = {
   publicado: true,
   // Ficha de la tienda
   beneficioCorto: "",
+  beneficiosIds: [],
+  beneficiosNombres: [],
   beneficios: [],
-  tipoPiel: TIPOS_PIEL[0],
+  tipoPielId: "",
+  tipoPielNombre: "",
+  tipoPiel: "",
   modoUso: "",
   fotos: [],
   miniatura: "",
   nuevo: false,
 };
-
-export const etiquetaPresentacion = (id) =>
-  PRESENTACIONES.find((p) => p.id === id)?.etiqueta || "Barra";
 
 /** Un producto está agotado o por agotarse según su propio mínimo. */
 export const estadoStock = (producto) => {
@@ -154,6 +125,15 @@ export const fotosDe = (producto) => {
 /** Lo que muestra la tarjeta: la miniatura guardada o, si no hay, la primera URL. */
 export const miniaturaDe = (producto) =>
   producto?.miniatura || fotosDe(producto).find(esUrlFoto) || "";
+
+/** Fotos subidas de un diseño que ya no usa nadie tras guardarlo: las de la
+    galería y las de referencia de cada color que quedaron fuera. Las URL no
+    viven en Firestore y no se borran. */
+export const fotosDisenoABorrar = (original, quedan) => {
+  const siguen = new Set(quedan.filter(Boolean));
+  return [...(original?.fotos || []), ...(original?.colores || []).map((c) => c?.foto)]
+    .filter((f) => f && !esUrlFoto(f) && !siguen.has(f));
+};
 
 /* ---------- Portada de la tienda ---------- */
 
@@ -331,7 +311,9 @@ export const LARGOS_COTIZACION = {
   diseno: 80,
   idea: 300,
   color: 40,
+  colorId: 80,
   aroma: 40,
+  aromaId: 80,
   presentacion: 20,
   etiqueta: 60,
   fecha: 10,
@@ -384,10 +366,17 @@ export const PEDIDO_EVENTO_VACIO = {
   fechaEvento: "",
   fechaEntrega: "",
   cantidad: "",
+  // Aroma (uno) y colores (varios) del catálogo: ids y nombres del momento.
+  // `aroma` y `colores` son el texto de antes (los pedidos viejos solo tienen
+  // eso); `colores` lleva los nombres separados por coma.
+  aromaId: "",
+  aromaNombre: "",
   aroma: "",
   tamano: "",
   empaque: "",
   textoEtiqueta: "",
+  colorIds: [],
+  colorNombres: [],
   colores: "",
   precioUnitario: "",
   abonos: [],
@@ -491,8 +480,13 @@ export const estadoAnticipo = (p) => {
 
 /** Una solicitud de la tienda como pedido en estado "Cotizado", con todo lo
     que la clienta eligió. Las notas guardan lo que no tiene campo propio. */
-export const pedidoDesdeCotizacion = (c) => {
+export const pedidoDesdeCotizacion = (c, catalogo = []) => {
   const presentacion = PRESENTACIONES_EVENTO.find((p) => p.id === c.presentacion);
+  // Ids que mandó la tienda; una solicitud vieja (sin ids) se enlaza por nombre.
+  const opciones = pedidoEventoADocumento(
+    { aromaId: c.aromaId, aroma: c.aroma, colorIds: c.colorId ? [c.colorId] : [], colorNombres: c.color ? [c.color] : [] },
+    catalogo,
+  );
   return {
     ...PEDIDO_EVENTO_VACIO,
     cliente: c.nombre || "",
@@ -500,10 +494,9 @@ export const pedidoDesdeCotizacion = (c) => {
     tipoEvento: c.evento || PEDIDO_EVENTO_VACIO.tipoEvento,
     fechaEvento: c.fecha || "",
     cantidad: String(c.cantidad || ""),
-    aroma: c.aroma || "",
+    ...opciones,
     empaque: presentacion?.texto || "",
     textoEtiqueta: c.etiqueta || "",
-    colores: c.color || "",
     precioUnitario: String(c.precioUnitario || ""),
     anticipoRequerido: Number(c.anticipo) || 0,
     abonos: [],

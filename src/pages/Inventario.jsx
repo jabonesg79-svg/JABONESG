@@ -1,12 +1,7 @@
 import { useMemo, useState } from "react";
 import { useDatos } from "../estado/contextos.js";
 import {
-  AROMAS,
-  BENEFICIOS,
-  LINEAS,
-  PRESENTACIONES,
   PRODUCTO_VACIO,
-  TIPOS_PIEL,
   esUrlFoto,
   estadoStock,
   faltaParaTienda,
@@ -15,6 +10,9 @@ import {
 } from "../lib/dominio.js";
 import { borrarFotos, guardarFoto, leerFoto, nuevoIdProducto } from "../lib/datos.js";
 import { MAX_FOTOS_PRODUCTO } from "../lib/imagenes.js";
+import { beneficiosGuardados, nombreGuardado, opcionesJabonADocumento } from "../lib/catalogos.js";
+import { useCatalogo } from "../estado/useCatalogo.js";
+import { ChipsCatalogo, SelectCatalogo } from "./SelectCatalogo.jsx";
 import EditorFotos from "./EditorFotos.jsx";
 import { fechaCorta, margen, money, num, slug } from "../lib/formato.js";
 import {
@@ -25,7 +23,6 @@ import {
   Icono,
   Insignia,
   Modal,
-  Selector,
   Tarjeta,
   Vacio
 } from "../ui/index.jsx";
@@ -80,6 +77,7 @@ const EstadoProducto = ({ producto: p }) => {
 
 export default function Inventario() {
   const { productos, guardarProducto, eliminarProducto } = useDatos();
+  const { todos: catalogo } = useCatalogo("aroma");
   const avisar = useAviso();
 
   const [busqueda, setBusqueda] = useState("");
@@ -93,6 +91,9 @@ export default function Inventario() {
   const originalEnEdicion = editandoId ? productos.find((p) => p.id === editandoId) : null;
 
   const campo = (clave) => (e) => setForm((f) => ({ ...f, [clave]: e.target.value }));
+  // Una opción del catálogo: id, nombre y el texto de antes, juntos.
+  const opcion = (clave) => (id, nombre) =>
+    setForm((f) => ({ ...f, [`${clave}Id`]: id, [`${clave}Nombre`]: nombre, [clave]: nombre }));
 
   const faltan = form ? faltaParaTienda({ ...form, fotos: fotos.map((f) => f.clave) }) : [];
 
@@ -112,25 +113,18 @@ export default function Inventario() {
       precioVenta: String(p.precioVenta ?? ""),
       stock: String(p.stock ?? ""),
       stockMinimo: String(p.stockMinimo ?? ""),
+      beneficiosIds: p.beneficiosIds || [],
+      beneficiosNombres: p.beneficiosNombres || [],
       beneficios: p.beneficios || [],
     });
     setFotos(fotosDe(p).map(fotoDelFormulario));
   };
 
-  const alternarBeneficio = (b) =>
-    setForm((f) => {
-      const actuales = f.beneficios || [];
-      return {
-        ...f,
-        beneficios: actuales.includes(b) ? actuales.filter((x) => x !== b) : [...actuales, b],
-      };
-    });
-
   const guardar = async (e) => {
     e.preventDefault();
     if (!form.nombre.trim()) return avisar("El jabón necesita un nombre", "peligro");
-    if (!String(form.linea || "").trim()) return avisar("Escribe la línea del jabón", "peligro");
-    if (!String(form.aroma || "").trim()) return avisar("Escribe el aroma del jabón", "peligro");
+    if (!nombreGuardado(form, "linea").trim()) return avisar("Elige la línea del jabón", "peligro");
+    if (!nombreGuardado(form, "aroma").trim()) return avisar("Elige el aroma del jabón", "peligro");
     setGuardando(true);
     // Un producto nuevo reserva su id antes: sus fotos van debajo de él.
     const productoId = editandoId || nuevoIdProducto();
@@ -161,8 +155,7 @@ export default function Inventario() {
       await guardarProducto(
         {
           ...aDocumento(sinMetadatos(form)),
-          linea: String(form.linea || "").trim(),
-          aroma: String(form.aroma || "").trim(),
+          ...opcionesJabonADocumento(form, catalogo),
           fotos: entradas,
           miniatura,
           // `imagen` y `galeria` quedan del esquema anterior; `fotos` los reemplaza.
@@ -216,7 +209,7 @@ export default function Inventario() {
       .filter((p) =>
         !q
           ? true
-          : [p.nombre, p.codigo, p.linea, p.aroma, p.lote]
+          : [p.nombre, p.codigo, nombreGuardado(p, "linea"), nombreGuardado(p, "aroma"), p.lote]
               .filter(Boolean)
               .some((c) => String(c).toLowerCase().includes(q)),
       );
@@ -307,7 +300,7 @@ export default function Inventario() {
                           <div>
                             <p className="producto-celda__nombre">{p.nombre}</p>
                             <p className="producto-celda__meta">
-                              {[p.codigo, p.linea, p.aroma].filter(Boolean).join(" · ")}
+                              {[p.codigo, nombreGuardado(p, "linea"), nombreGuardado(p, "aroma")].filter(Boolean).join(" · ")}
                             </p>
                             {p.publicado !== false && faltaParaTienda(p).length > 0 && (
                               <p className="producto-celda__falta">
@@ -449,27 +442,34 @@ export default function Inventario() {
               value={form.codigo}
               onChange={campo("codigo")}
             />
-            <SelectorConOtra
+            {/* Si no está en la lista, escribirlo ofrece crearlo en el catálogo. */}
+            <SelectCatalogo
+              tipo="linea"
               etiqueta="Línea"
-              base={LINEAS}
-              usadas={productos.map((p) => p.linea)}
-              value={form.linea}
-              alCambiar={(v) => setForm((f) => ({ ...f, linea: v }))}
-              placeholder="Ej.: Cúrcuma"
+              crear
+              value={form.lineaId}
+              nombre={nombreGuardado(form, "linea")}
+              onChange={opcion("linea")}
+              placeholder="Ej.: Glicerina"
             />
-            <SelectorConOtra
+            <SelectCatalogo
+              tipo="aroma"
               etiqueta="Aroma"
-              base={AROMAS}
-              usadas={productos.map((p) => p.aroma)}
-              value={form.aroma}
-              alCambiar={(v) => setForm((f) => ({ ...f, aroma: v }))}
-              placeholder="Ej.: Vainilla"
+              crear
+              value={form.aromaId}
+              nombre={nombreGuardado(form, "aroma")}
+              onChange={opcion("aroma")}
+              placeholder="Ej.: Lavanda"
             />
-            <Selector
+            <SelectCatalogo
+              tipo="presentacion"
               etiqueta="Presentación"
-              opciones={PRESENTACIONES}
-              value={form.presentacion}
-              onChange={campo("presentacion")}
+              crear
+              vacio="Sin definir"
+              value={form.presentacionId}
+              nombre={nombreGuardado(form, "presentacion")}
+              onChange={opcion("presentacion")}
+              placeholder="Ej.: Barra"
             />
             <Campo
               etiqueta="Peso (gramos)"
@@ -553,31 +553,25 @@ export default function Inventario() {
               />
             </div>
 
-            <div className="formulario__ancho campo">
-              <span className="campo__etiqueta">Beneficios (filtros del catálogo)</span>
-              <div className="chips" style={{ margin: 0 }}>
-                {BENEFICIOS.map((b) => {
-                  const activo = (form.beneficios || []).includes(b);
-                  return (
-                    <button
-                      key={b}
-                      type="button"
-                      className={`chip ${activo ? "activo" : ""}`}
-                      aria-pressed={activo}
-                      onClick={() => alternarBeneficio(b)}
-                    >
-                      {b}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <ChipsCatalogo
+              tipo="beneficio"
+              etiqueta="Beneficios (filtros del catálogo)"
+              ids={form.beneficiosIds}
+              nombres={beneficiosGuardados(form)}
+              onChange={(ids, nombres) =>
+                setForm((f) => ({ ...f, beneficiosIds: ids, beneficiosNombres: nombres, beneficios: nombres }))
+              }
+            />
 
-            <Selector
+            <SelectCatalogo
+              tipo="tipoPiel"
               etiqueta="Tipo de piel"
-              opciones={TIPOS_PIEL}
-              value={form.tipoPiel || TIPOS_PIEL[0]}
-              onChange={campo("tipoPiel")}
+              crear
+              vacio="Sin definir"
+              value={form.tipoPielId}
+              nombre={nombreGuardado(form, "tipoPiel")}
+              onChange={opcion("tipoPiel")}
+              placeholder="Ej.: Todo tipo de piel"
             />
             <div className="campo" style={{ justifyContent: "flex-end" }}>
               <label className="interruptor">
@@ -655,61 +649,5 @@ export default function Inventario() {
         </Modal>
       )}
     </>
-  );
-}
-
-const OTRA = "__otra__";
-
-/** Lista de opciones con una salida "Otra…" que abre un campo de texto. Lo que
-    ya se escribió en otros jabones aparece como opción para no tener que
-    escribirlo de nuevo (sin repetir mayúsculas ni espacios). */
-function SelectorConOtra({ etiqueta, base, usadas, value, alCambiar, placeholder }) {
-  const opciones = useMemo(() => {
-    const vistas = new Set(base.map((o) => o.toLowerCase()));
-    const extra = [];
-    for (const u of usadas) {
-      const v = String(u || "").trim();
-      if (v && !vistas.has(v.toLowerCase())) {
-        vistas.add(v.toLowerCase());
-        extra.push(v);
-      }
-    }
-    return [...base, ...extra.sort((a, b) => a.localeCompare(b, "es"))];
-  }, [base, usadas]);
-
-  const actual = String(value ?? "");
-  const enLista = opciones.includes(actual);
-  // "Otra" abierta: lo eligió la usuaria o el valor guardado no está en la lista.
-  const [escribiendo, setEscribiendo] = useState(!enLista);
-  const abierto = escribiendo || !enLista;
-
-  return (
-    <div className="campo-otra">
-      <Selector
-        etiqueta={etiqueta}
-        opciones={[...opciones, { id: OTRA, etiqueta: "Otra… (escribir)" }]}
-        value={abierto ? OTRA : actual}
-        onChange={(e) => {
-          if (e.target.value === OTRA) {
-            setEscribiendo(true);
-            alCambiar("");
-          } else {
-            setEscribiendo(false);
-            alCambiar(e.target.value);
-          }
-        }}
-      />
-      {abierto && (
-        <Campo
-          aria-label={`${etiqueta}: escribe cuál`}
-          placeholder={placeholder}
-          value={actual}
-          maxLength={40}
-          onChange={(e) => alCambiar(e.target.value)}
-          autoFocus={escribiendo}
-          required
-        />
-      )}
-    </div>
   );
 }

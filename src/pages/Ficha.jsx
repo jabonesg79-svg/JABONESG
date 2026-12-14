@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { ETIQUETA_ESTADO, estadoTienda, etiquetaPresentacion, fotosDe } from "../lib/dominio.js";
+import { ETIQUETA_ESTADO, estadoTienda, fotosDe } from "../lib/dominio.js";
+import { beneficiosGuardados, nombreGuardado } from "../lib/catalogos.js";
 import { money } from "../lib/formato.js";
 import { Boton, Icono, LogoImagen, Modal } from "../ui/index.jsx";
 import FotoProducto from "../ui/FotoProducto.jsx";
@@ -15,11 +16,13 @@ export default function Ficha({ producto: p, enlacePedido, cantidad, alCambiarCa
   const estado = estadoTienda(p);
 
   const datos = [
-    ["Aroma", p.aroma],
+    // Nombres guardados en el jabón, no los del catálogo de hoy.
+    ["Aroma", nombreGuardado(p, "aroma")],
     ["Peso", p.pesoGramos ? `${p.pesoGramos} g` : ""],
-    ["Tipo de piel", p.tipoPiel],
-    ["Presentación", p.presentacion ? etiquetaPresentacion(p.presentacion) : ""],
+    ["Tipo de piel", nombreGuardado(p, "tipoPiel")],
+    ["Presentación", nombreGuardado(p, "presentacion")],
   ].filter(([, valor]) => valor);
+  const beneficios = beneficiosGuardados(p);
 
   return (
     <Modal ancho titulo={p.nombre} alCerrar={alCerrar}>
@@ -70,9 +73,9 @@ export default function Ficha({ producto: p, enlacePedido, cantidad, alCambiarCa
           {p.beneficioCorto && <p className="ficha__lema">{p.beneficioCorto}</p>}
           {p.descripcion && <p className="ficha__descripcion">{p.descripcion}</p>}
 
-          {p.beneficios?.length > 0 && (
+          {beneficios.length > 0 && (
             <ul className="ficha__beneficios">
-              {p.beneficios.map((b) => (
+              {beneficios.map((b) => (
                 <li key={b}>{b}</li>
               ))}
             </ul>

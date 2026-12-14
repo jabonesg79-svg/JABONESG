@@ -3,7 +3,9 @@
 
    Igual que los jabones de ejemplo: solo existen en `npm run dev`, cuando
    Firestore todavía no tiene ningún diseño, y nunca se escriben en Firestore.
-   Se cuelgan del tipo de evento "Baby shower" real (o del primero activo). */
+   Se cuelgan del tipo de evento "Baby shower" real (o del primero activo).
+   Colores y aromas van escritos en cada muestra, como los guardaría un
+   diseño; la lista para elegir es el catálogo de Firestore. */
 
 /** Ilustración de un jabón con forma, en lugar de una foto. */
 const ilustracion = (fondo, jabon, figura) =>
@@ -31,14 +33,6 @@ const pie = (c) =>
     .map(([x, y, r]) => `<circle cx='${x}' cy='${y}' r='${r}' fill='${c}'/>`)
     .join("");
 
-const COLORES = {
-  rosa: { nombre: "Rosa palo", hex: "#e8c4c0" },
-  celeste: { nombre: "Celeste", hex: "#bcd3df" },
-  marfil: { nombre: "Marfil", hex: "#f1e6d4" },
-  salvia: { nombre: "Verde salvia", hex: "#b9c9b0" },
-  lila: { nombre: "Lila", hex: "#d6c8e0" },
-};
-
 const base = { activo: true, ejemplo: true, minimo: null, anticipacion: null };
 
 const MUESTRAS = [
@@ -47,7 +41,7 @@ const MUESTRAS = [
     id: "ejemplo-diseno-1",
     nombre: "Osito dormilón",
     descripcion: "Osito de glicerina con relieve suave. Cabe en la palma de la mano y viene listo para regalar.",
-    colores: [COLORES.rosa, COLORES.celeste, COLORES.marfil],
+    colores: [{ nombre: "Rosa palo", hex: "#e8c4c0" }, { nombre: "Celeste", hex: "#bcd3df" }, { nombre: "Marfil", hex: "#f1e6d4" }],
     aromas: ["Lavanda", "Coco", "Sin aroma"],
     precios: {
       solo: [{ desde: 1, precio: 4500 }, { desde: 50, precio: 4000 }],
@@ -61,7 +55,7 @@ const MUESTRAS = [
     id: "ejemplo-diseno-2",
     nombre: "Nube de algodón",
     descripcion: "Nube esponjosa con acabado mate. Un detalle tierno para mesas de bienvenida.",
-    colores: [COLORES.celeste, COLORES.lila, COLORES.marfil],
+    colores: [{ nombre: "Celeste", hex: "#bcd3df" }, { nombre: "Lila", hex: "#d6c8e0" }, { nombre: "Marfil", hex: "#f1e6d4" }],
     aromas: ["Coco", "Rosas"],
     precios: {
       solo: [{ desde: 1, precio: 4000 }, { desde: 50, precio: 3500 }],
@@ -75,7 +69,7 @@ const MUESTRAS = [
     id: "ejemplo-diseno-3",
     nombre: "Piecito",
     descripcion: "Huella de bebé en jabón de avena. Suave con la piel y con aroma delicado.",
-    colores: [COLORES.salvia, COLORES.rosa, COLORES.celeste],
+    colores: [{ nombre: "Verde salvia", hex: "#b9c9b0" }, { nombre: "Rosa palo", hex: "#e8c4c0" }, { nombre: "Celeste", hex: "#bcd3df" }],
     aromas: ["Lavanda", "Naranja dulce", "Sin aroma"],
     precios: {
       solo: [{ desde: 1, precio: 3800 }],

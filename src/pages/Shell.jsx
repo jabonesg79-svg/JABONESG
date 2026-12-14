@@ -14,6 +14,8 @@ const SECCIONES = [
   { a: "/panel/pedidos-web", icono: "caja", texto: "Pedidos web" },
   { a: "/panel/eventos", icono: "regalo", texto: "Eventos" },
   { a: "/panel/comprobantes", icono: "facturas", texto: "Comprobantes" },
+  // Configuración: en el celular queda dentro de "Más".
+  { a: "/panel/catalogos", icono: "etiqueta", texto: "Catálogos" },
 ];
 
 /** En el celular caben cinco botones: estos cuatro y "Más" con el resto. */

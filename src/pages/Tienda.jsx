@@ -12,7 +12,6 @@ import { ComoComprar, PorQue, Testimonios } from "./SeccionesInicio.jsx";
 import { EJEMPLOS } from "../lib/ejemplos.js";
 import {
   armarMensaje,
-  BENEFICIOS,
   ETIQUETA_ESTADO,
   estadoTienda,
   limitarCantidad,
@@ -21,6 +20,8 @@ import {
   precioDesde,
   valoresSoloEvento,
 } from "../lib/dominio.js";
+import { beneficiosGuardados, nombreGuardado, slugCatalogo, tieneBeneficio } from "../lib/catalogos.js";
+import { useCatalogo } from "../estado/useCatalogo.js";
 import { enlaceInstagram, enlaceWhatsApp, money, telefonoLegible } from "../lib/formato.js";
 import {
   Boton,
@@ -155,26 +156,39 @@ export default function Tienda() {
     [productos],
   );
 
+  // Filtros por beneficio: los activos del catálogo, en su orden. Sin
+  // catálogo todavía (sin importar o sin conexión), los que traen los jabones.
+  // Solo se ofrecen filtros que devuelven algo.
+  const { activos: beneficiosCatalogo } = useCatalogo("beneficio");
+  const beneficiosDisponibles = useMemo(() => {
+    if (beneficiosCatalogo.length) {
+      return beneficiosCatalogo.filter((b) => publicados.some((p) => tieneBeneficio(p, b)));
+    }
+    const vistos = new Map();
+    for (const p of publicados) {
+      for (const nombre of beneficiosGuardados(p)) {
+        const s = slugCatalogo(nombre);
+        if (s && !vistos.has(s)) vistos.set(s, { id: `slug:${s}`, slug: s, nombre });
+      }
+    }
+    return [...vistos.values()];
+  }, [beneficiosCatalogo, publicados]);
+  const beneficioElegido = beneficiosDisponibles.find((b) => b.id === beneficio) || null;
+
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     return ordenarParaTienda(
       publicados
-        .filter((p) => beneficio === "todos" || p.beneficios?.includes(beneficio))
+        .filter((p) => !beneficioElegido || tieneBeneficio(p, beneficioElegido))
         .filter((p) =>
           !q
             ? true
-            : [p.nombre, p.descripcion, p.beneficioCorto, p.aroma, p.linea, p.codigo]
+            : [p.nombre, p.descripcion, p.beneficioCorto, nombreGuardado(p, "aroma"), nombreGuardado(p, "linea"), p.codigo]
                 .filter(Boolean)
                 .some((campo) => String(campo).toLowerCase().includes(q)),
         ),
     );
-  }, [publicados, busqueda, beneficio]);
-
-  // Solo se ofrecen filtros que devuelven algo.
-  const beneficiosDisponibles = useMemo(
-    () => BENEFICIOS.filter((b) => publicados.some((p) => p.beneficios?.includes(b))),
-    [publicados],
-  );
+  }, [publicados, busqueda, beneficioElegido]);
 
   // El botón flotante sobra cuando ya se ven los botones del hero, la franja
   // de WhatsApp o el pie: ahí taparía justo esos botones y enlaces.
@@ -265,7 +279,7 @@ export default function Tienda() {
               <h2 className="seccion-cabecera__titulo">nuestro catálogo</h2>
               <p className="catalogo__conteo">
                 {visibles.length} {visibles.length === 1 ? "jabón" : "jabones"}
-                {beneficio !== "todos" ? ` · ${beneficio.toLowerCase()}` : ""}
+                {beneficioElegido ? ` · ${beneficioElegido.nombre.toLowerCase()}` : ""}
               </p>
             </div>
             <div className="catalogo__buscador">
@@ -288,12 +302,12 @@ export default function Tienda() {
               </button>
               {beneficiosDisponibles.map((b) => (
                 <button
-                  key={b}
-                  className={`chip ${beneficio === b ? "activo" : ""}`}
-                  aria-pressed={beneficio === b}
-                  onClick={() => setBeneficio(b)}
+                  key={b.id}
+                  className={`chip ${beneficio === b.id ? "activo" : ""}`}
+                  aria-pressed={beneficio === b.id}
+                  onClick={() => setBeneficio(b.id)}
                 >
-                  {b}
+                  {b.nombre}
                 </button>
               ))}
             </div>
